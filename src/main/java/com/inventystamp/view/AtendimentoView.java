@@ -144,12 +144,7 @@ public class AtendimentoView {
 
         btnCopiarTelefone.setOnMouseClicked(e -> {
             if (!tfTelefone.getText().isBlank()) {
-                try {
-                    String numeros = tfTelefone.getText().replaceAll("[^0-9]", "");
-                    String numeroComDDI = numeros.startsWith("55") ? numeros : "55" + numeros;
-                    String url = "whatsapp://send?phone=" + numeroComDDI;
-                    Runtime.getRuntime().exec(new String[]{"cmd", "/c", "start", url});
-
+                if (com.inventystamp.util.WhatsApp.abrirConversa(tfTelefone.getText())) {
                     lblCopiado.setVisible(true);
                     lblCopiado.setOpacity(1.0);
 
@@ -160,8 +155,6 @@ public class AtendimentoView {
                     fade.setDelay(javafx.util.Duration.millis(600));
                     fade.setOnFinished(ev -> lblCopiado.setVisible(false));
                     fade.play();
-                } catch (Exception ex) {
-                    ex.printStackTrace();
                 }
             }
         });

@@ -45,7 +45,7 @@ Os códigos entre parênteses são os requisitos funcionais do relatório (Seç�
 - Valor **"a combinar"**, que fixa o pagamento em "pagar na retirada" e bloqueia a conclusão e o cupom enquanto não houver valor (RF02).
 - Demanda opcional para recursos ou costura, registrada junto com o pedido (RF06).
 - Rascunhos: salvos pelo botão ou automaticamente ao sair da tela, com aviso de pendentes, para carregar ou excluir depois (RF08).
-- Abertura da conversa com o cliente no WhatsApp Desktop (RF13).
+- Abertura da conversa com o cliente no WhatsApp (Desktop no Windows; WhatsApp Web no Linux) (RF13).
 
 **Pedidos**
 - Cartões ordenados pela entrega, com barra de prazo: preto (atrasado), vermelho (hoje), laranja (próximos dois dias) e verde (com folga) (RF03).
@@ -88,7 +88,8 @@ com.inventystamp
 ├── view/                   AtendimentoView, PedidosView, EstatisticasView (telas JavaFX)
 ├── controller/             PedidoController, DemandaController, EstatisticaController (regras de negócio)
 ├── dao/                    PedidoDAO, RascunhoDAO, DemandaPedidoDAO, EstatisticaDAO, PecasPedidoDAO (SQL)
-└── util/                   ConexaoDB (conexões) e Configuracao (leitura do config.properties)
+└── util/                   ConexaoDB (conexões), Configuracao (leitura do config.properties)
+                            e WhatsApp (abre a conversa conforme o sistema operacional)
 ```
 
 Todas as consultas usam `PreparedStatement`, ou seja, consultas parametrizadas (RNF07). Como registrado no relatório (Seção 2.1), a separação em camadas não é integral: a `AtendimentoView` usa o `RascunhoDAO` diretamente, e algumas verificações de apresentação ficam nas telas.
@@ -217,7 +218,7 @@ Para atualizar uma estação, basta substituir o `inventy-stamp.jar`. Os dados r
 Ao executar o protótipo em outro computador:
 
 - **Impressão de etiquetas:** procura a impressora térmica da empresa (`LABEL`). Se ela não existir, o sistema exibe um aviso e continua funcionando.
-- **WhatsApp:** abre a conversa no aplicativo WhatsApp Desktop do Windows. Sem o aplicativo instalado, ou em outros sistemas operacionais, o botão não tem efeito.
+- **WhatsApp:** no Windows, abre a conversa no aplicativo WhatsApp Desktop. No Linux, que não tem WhatsApp Desktop oficial, abre a conversa no WhatsApp Web, no navegador padrão (ou em um aplicativo não oficial, se houver um registrado para links `whatsapp://`).
 - **Cupom fiscal:** é gerado como imagem e copiado para a área de transferência. Pode ser colado em qualquer programa (Paint, Word, WhatsApp etc.).
 
 Todas as demais funcionalidades funcionam integralmente com o banco de demonstração.

@@ -1150,13 +1150,8 @@ public class PedidosView {
             mostrarAlerta("Este pedido não tem telefone cadastrado.");
             return;
         }
-        try {
-            String numeros = p.getClienteTelefone().replaceAll("[^0-9]", "");
-            String numeroComDDI = numeros.startsWith("55") ? numeros : "55" + numeros;
-            String url = "whatsapp://send?phone=" + numeroComDDI;
-            Runtime.getRuntime().exec(new String[]{"cmd", "/c", "start", url});
-        } catch (Exception e) {
-            e.printStackTrace();
+        if (!com.inventystamp.util.WhatsApp.abrirConversa(p.getClienteTelefone())) {
+            mostrarAlerta("Não foi possível abrir o WhatsApp deste cliente.");
         }
     }
 
