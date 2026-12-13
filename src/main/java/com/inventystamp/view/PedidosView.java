@@ -484,11 +484,10 @@ public class PedidosView {
         Tooltip.install(tbCesto, new Tooltip("Marque quando o pedido estiver pronto no cesto. Clique de novo para desmarcar."));
         Runnable estilizarCesto = () -> {
             tbCesto.setText(tbCesto.isSelected() ? "✓ No Cesto" : "🧺 Pedido no Cesto");
-            tbCesto.setStyle(tbCesto.isSelected()
-                    ? "-fx-background-color: #16a085; -fx-text-fill: white; -fx-font-weight: bold; " +
-                    "-fx-background-radius: 5; -fx-font-size: 13px; -fx-cursor: hand;"
-                    : "-fx-background-color: white; -fx-text-fill: #16a085; -fx-border-color: #16a085; " +
-                    "-fx-border-width: 2; -fx-border-radius: 5; -fx-background-radius: 5; -fx-font-size: 13px; -fx-cursor: hand;");
+            // Sempre azul preenchido com letra branca; marcado fica azul mais escuro, com "✓".
+            tbCesto.setStyle("-fx-background-color: " + (tbCesto.isSelected() ? "#1f618d" : "#2e86c1") + "; " +
+                    "-fx-text-fill: white; -fx-font-weight: bold; -fx-background-radius: 5; " +
+                    "-fx-font-size: 13px; -fx-cursor: hand;");
         };
         tbCesto.selectedProperty().addListener((obs, antes, agora) -> estilizarCesto.run());
         estilizarCesto.run();
