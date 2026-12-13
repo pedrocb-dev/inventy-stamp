@@ -11,10 +11,13 @@ public class DemandaPedidoDAO {
 
     public List<DemandaPedido> listarTodas() {
         List<DemandaPedido> lista = new ArrayList<>();
+        // Demandas de pedidos já entregues não aparecem mais. A ordem é a de criação da demanda,
+        // não o prazo do pedido.
         String sql = "SELECT d.*, p.cliente_nome, p.cliente_telefone, p.data_entrega " +
                 "FROM demandas_pedido d " +
                 "JOIN pedidos p ON d.pedido_id = p.id " +
-                "ORDER BY p.data_entrega ASC";
+                "WHERE p.situacao <> 'PRONTO' " +
+                "ORDER BY d.criado_em ASC";
 
         try (Connection conn = ConexaoDB.getConexao();
              Statement stmt = conn.createStatement();
@@ -71,6 +74,21 @@ public class DemandaPedidoDAO {
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
             ps.setInt(1, id);
+            ps.executeUpdate();
+
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+    }
+
+    /** Apaga as demandas de um pedido (usado ao cancelar o pedido). */
+    public void deletarPorPedido(int pedidoId) {
+        String sql = "DELETE FROM demandas_pedido WHERE pedido_id=?";
+
+        try (Connection conn = ConexaoDB.getConexao();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setInt(1, pedidoId);
             ps.executeUpdate();
 
         } catch (SQLException e) {

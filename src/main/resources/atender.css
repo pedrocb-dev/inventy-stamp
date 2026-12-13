@@ -1,0 +1,17 @@
+/* Divisórias arrastáveis entre os blocos da tela Atender */
+.painel-atender {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.painel-atender > .split-pane-divider {
+    -fx-background-color: transparent;
+    -fx-padding: 5;
+}
+
+.painel-atender > .split-pane-divider:hover,
+.painel-atender > .split-pane-divider:pressed {
+    -fx-background-color: rgba(41, 128, 185, 0.35);
+    -fx-background-radius: 4;
+}

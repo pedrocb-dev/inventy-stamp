@@ -11,7 +11,7 @@ import java.util.List;
 /**
  * Cria no banco as colunas que versões novas do aplicativo precisam, se ainda não existirem.
  * Roda na abertura do aplicativo. O mesmo SQL está em database/migracao-1.1.0.sql para quem
- * preferir aplicar manualmente.
+ * preferir aplicar manualmente (um arquivo por versão: migracao-1.1.0.sql, migracao-1.2.0.sql...).
  */
 public final class MigracaoDB {
 
@@ -19,7 +19,8 @@ public final class MigracaoDB {
 
     private static final List<Coluna> COLUNAS = List.of(
             new Coluna("pedidos", "o_que_falta", "TEXT NULL"),
-            new Coluna("pedidos", "concluido_em", "DATETIME NULL")
+            new Coluna("pedidos", "concluido_em", "DATETIME NULL"),
+            new Coluna("pedidos", "no_cesto", "BOOLEAN NOT NULL DEFAULT FALSE")
     );
 
     private MigracaoDB() {}

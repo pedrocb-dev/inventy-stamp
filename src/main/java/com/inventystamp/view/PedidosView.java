@@ -351,6 +351,7 @@ public class PedidosView {
         sj.add(nvl(p.getAtendente()));
         if (p.isPrecisaNf()) sj.add("nf nota fiscal");
         if (p.isPrecisaNotinha()) sj.add("notinha");
+        if (p.isNoCesto()) sj.add("no cesto");
         return Texto.normalizar(sj.toString());
     }
 
@@ -471,9 +472,30 @@ public class PedidosView {
 
         for (Button b : new Button[]{btnConcluir, btnRemover, btnImprimir, btnGerarNotinha}) {
             aplicarEfeitoHover(b);
-            b.setPrefWidth(140);
+            b.setPrefWidth(165);
             b.setPrefHeight(40);
         }
+
+        ToggleButton tbCesto = new ToggleButton();
+        tbCesto.setSelected(p.isNoCesto());
+        tbCesto.setPrefWidth(165);
+        tbCesto.setMinWidth(Region.USE_PREF_SIZE);
+        tbCesto.setPrefHeight(40);
+        Tooltip.install(tbCesto, new Tooltip("Marque quando o pedido estiver pronto no cesto. Clique de novo para desmarcar."));
+        Runnable estilizarCesto = () -> {
+            tbCesto.setText(tbCesto.isSelected() ? "✓ No Cesto" : "🧺 Pedido no Cesto");
+            tbCesto.setStyle(tbCesto.isSelected()
+                    ? "-fx-background-color: #16a085; -fx-text-fill: white; -fx-font-weight: bold; " +
+                    "-fx-background-radius: 5; -fx-font-size: 13px; -fx-cursor: hand;"
+                    : "-fx-background-color: white; -fx-text-fill: #16a085; -fx-border-color: #16a085; " +
+                    "-fx-border-width: 2; -fx-border-radius: 5; -fx-background-radius: 5; -fx-font-size: 13px; -fx-cursor: hand;");
+        };
+        tbCesto.selectedProperty().addListener((obs, antes, agora) -> estilizarCesto.run());
+        estilizarCesto.run();
+        tbCesto.setOnAction(e -> {
+            pedidoController.alternarNoCesto(p);
+            tbCesto.setSelected(p.isNoCesto()); // volta ao estado real se não gravou
+        });
 
         javafx.scene.image.ImageView btnWhatsApp = new javafx.scene.image.ImageView(
                 new javafx.scene.image.Image(getClass().getResourceAsStream("/images/whatsapp.png"))
@@ -553,9 +575,9 @@ public class PedidosView {
             });
         });
 
-        VBox colunaDireita = new VBox(16, btnConcluir, btnRemover, btnImprimir, btnGerarNotinha, linhaMarcadores);
+        VBox colunaDireita = new VBox(16, btnConcluir, tbCesto, btnRemover, btnImprimir, btnGerarNotinha, linhaMarcadores);
         colunaDireita.setAlignment(Pos.TOP_CENTER);
-        colunaDireita.setPrefWidth(160);
+        colunaDireita.setPrefWidth(180);
         colunaDireita.setMinWidth(0);
         HBox.setHgrow(colunaDireita, Priority.ALWAYS);
 
@@ -880,11 +902,7 @@ public class PedidosView {
         Label titulo = new Label("📢 Demandas de Pedidos");
         titulo.setStyle("-fx-font-size: 22px; -fx-font-weight: bold; -fx-text-fill: #2c3e50;");
 
-        Button btnNovaDemanda = new Button("➕ Nova Demanda");
-        btnNovaDemanda.setStyle("-fx-background-color: #8e44ad; -fx-text-fill: white; -fx-background-radius: 6; -fx-font-size: 13px;");
-        btnNovaDemanda.setOnAction(e -> abrirBuscaPedidoParaDemanda());
-
-        HBox cabecalho = new HBox(14, titulo, btnNovaDemanda);
+        HBox cabecalho = new HBox(14, titulo);
         cabecalho.setAlignment(Pos.CENTER_LEFT);
 
         Button btnFiltroTodosDemanda = new Button("Todos");
@@ -992,26 +1010,53 @@ public class PedidosView {
                 })
                 .toList();
 
-        if (demandas.isEmpty()) {
-            Label vazio = new Label("Nenhuma demanda encontrada.");
-            vazio.setStyle("-fx-text-fill: #7f8c8d; -fx-font-size: 14px;");
-            gridDemandas.add(vazio, 0, 0, 2, 1);
-            return;
+        // O primeiro "card" é sempre o botão grande de adicionar demanda.
+        List<Node> cards = new ArrayList<>();
+        cards.add(criarCardAdicionarDemanda());
+        for (DemandaPedido d : demandas) {
+            VBox card = criarCardDemanda(d);
+            card.setMinHeight(160);
+            cards.add(card);
         }
 
         gridDemandas.getRowConstraints().clear();
-        for (int i = 0; i < demandas.size(); i++) {
-            VBox card = criarCardDemanda(demandas.get(i));
-            card.setMinHeight(160);
-            GridPane.setValignment(card, javafx.geometry.VPos.TOP);
-            gridDemandas.add(card, i % 2, i / 2);
+        for (int i = 0; i < cards.size(); i++) {
+            GridPane.setValignment(cards.get(i), javafx.geometry.VPos.TOP);
+            gridDemandas.add(cards.get(i), i % 2, i / 2);
         }
-        for (int row = 0; row <= demandas.size() / 2; row++) {
+        if (demandas.isEmpty()) {
+            Label vazio = new Label("Nenhuma demanda encontrada.");
+            vazio.setStyle("-fx-text-fill: #7f8c8d; -fx-font-size: 14px;");
+            gridDemandas.add(vazio, 1, 0);
+        }
+        for (int row = 0; row <= cards.size() / 2; row++) {
             RowConstraints rc = new RowConstraints();
             rc.setVgrow(Priority.NEVER);
             rc.setFillHeight(false);
             gridDemandas.getRowConstraints().add(rc);
         }
+    }
+
+    private Button criarCardAdicionarDemanda() {
+        Label mais = new Label("➕");
+        mais.setStyle("-fx-font-size: 34px; -fx-text-fill: #8e44ad;");
+        Label texto = new Label("Adicionar demanda");
+        texto.setStyle("-fx-font-size: 18px; -fx-font-weight: bold; -fx-text-fill: #8e44ad;");
+        VBox conteudo = new VBox(6, mais, texto);
+        conteudo.setAlignment(Pos.CENTER);
+
+        Button btn = new Button();
+        btn.setGraphic(conteudo);
+        btn.setMaxWidth(Double.MAX_VALUE);
+        btn.setMinHeight(160);
+        String normal = "-fx-background-color: #f5eef8; -fx-border-color: #8e44ad; -fx-border-width: 2; " +
+                "-fx-border-style: segments(10, 6); -fx-border-radius: 8; -fx-background-radius: 8; -fx-cursor: hand;";
+        String hover = normal.replace("#f5eef8", "#ebdef0");
+        btn.setStyle(normal);
+        btn.setOnMouseEntered(e -> btn.setStyle(hover));
+        btn.setOnMouseExited(e -> btn.setStyle(normal));
+        btn.setOnAction(e -> abrirBuscaPedidoParaDemanda());
+        return btn;
     }
 
     private VBox criarCardDemanda(DemandaPedido d) {
@@ -1026,7 +1071,8 @@ public class PedidosView {
         HBox barra = new HBox();
         barra.setPrefHeight(6);
         barra.setMaxWidth(Double.MAX_VALUE);
-        barra.setStyle("-fx-background-color: " + FaixaPrazo.de(d.getPedidoDataEntrega()).cor + "; -fx-background-radius: 4;");
+        // Cor própria das demandas: não segue o prazo do pedido.
+        barra.setStyle("-fx-background-color: #8e44ad; -fx-background-radius: 4;");
 
         String codigo = extrairCodigo(d.getPedidoClienteTelefone());
         Label lblNome = new Label(d.getPedidoClienteNome() + (codigo.isEmpty() ? "" : " " + codigo));

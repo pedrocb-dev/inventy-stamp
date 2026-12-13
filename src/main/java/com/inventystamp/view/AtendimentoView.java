@@ -6,13 +6,17 @@ import com.inventystamp.model.*;
 import com.inventystamp.util.Sistema;
 import com.inventystamp.util.Texto;
 import javafx.geometry.Insets;
+import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
+import javafx.scene.Cursor;
+import javafx.scene.Node;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.prefs.Preferences;
 
 public class AtendimentoView {
 
@@ -21,12 +25,17 @@ public class AtendimentoView {
     /** Abaixo desta largura, Rascunhos e Demanda vão para baixo do formulário. */
     private static final double LARGURA_MODO_LADO_A_LADO = 1100;
 
-    private static final String ESTILO_CAMPO = "-fx-font-size: 14px; -fx-background-radius: 6; -fx-border-color: #dcdde1; -fx-border-radius: 6;";
-    private static final String ESTILO_CAMPO_ERRO = "-fx-font-size: 14px; -fx-background-radius: 6; -fx-border-color: #e74c3c; -fx-border-radius: 6; -fx-border-width: 2;";
-    private static final String ESTILO_COMBO = "-fx-font-size: 14px;";
-    private static final String ESTILO_COMBO_ERRO = "-fx-font-size: 14px; -fx-border-color: #e74c3c; -fx-border-width: 2; -fx-border-radius: 4;";
+    private static final double ALTURA_CAMPO = 44;
+    private static final String ESTILO_CAMPO = "-fx-font-size: 16px; -fx-background-radius: 6; -fx-border-color: #dcdde1; -fx-border-radius: 6;";
+    private static final String ESTILO_CAMPO_ERRO = "-fx-font-size: 16px; -fx-background-radius: 6; -fx-border-color: #e74c3c; -fx-border-radius: 6; -fx-border-width: 2;";
+    private static final String ESTILO_COMBO = "-fx-font-size: 16px;";
+    private static final String ESTILO_COMBO_ERRO = "-fx-font-size: 16px; -fx-border-color: #e74c3c; -fx-border-width: 2; -fx-border-radius: 4;";
+    private static final String ESTILO_ROTULO = "-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #2c3e50;";
     private static final String ESTILO_CARD = "-fx-background-color: white; -fx-background-radius: 10; " +
-            "-fx-effect: dropshadow(gaussian, rgba(0,0,0,0.1), 10, 0, 0, 3);";
+            "-fx-effect: dropshadow(gaussian, rgba(0,0,0,0.1), 8, 0, 0, 2);";
+
+    /** Tamanhos escolhidos pelo usuário (arrastando as divisórias), guardados neste computador. */
+    private static final Preferences PREFS = Preferences.userNodeForPackage(AtendimentoView.class).node("atender");
 
     private final PedidoController pedidoController = new PedidoController();
     private final RascunhoDAO rascunhoDAO = new RascunhoDAO();
@@ -45,8 +54,9 @@ public class AtendimentoView {
     private VBox campoResta;
     private VBox listaRascunhos;
     private Label lblAvisoRascunho;
+    private Label lblFeedback;
 
-    private VBox formCard, rascunhosCard, demandaCard;
+    private Node formCard, rascunhosCard, demandaCard;
     private StackPane areaConteudo;
     private Boolean modoLadoALado; // null = ainda não organizado
 
@@ -58,13 +68,14 @@ public class AtendimentoView {
         root = new VBox(16);
         root.setPadding(new Insets(24));
         root.setStyle("-fx-background-color: #e8eaed;");
+        root.getStylesheets().add(getClass().getResource("/atender.css").toExternalForm());
 
         Label titulo = new Label("🎧 Novo Pedido");
         titulo.setStyle("-fx-font-size: 24px; -fx-font-weight: bold; -fx-text-fill: #2c3e50;");
 
-        formCard = construirFormulario();
-        rascunhosCard = construirCardRascunhos();
-        demandaCard = construirCardDemanda();
+        formCard = comMargem(construirFormulario());
+        rascunhosCard = comMargem(construirCardRascunhos());
+        demandaCard = comMargem(construirCardDemanda());
 
         areaConteudo = new StackPane();
         ScrollPane scroll = new ScrollPane(areaConteudo);
@@ -82,46 +93,51 @@ public class AtendimentoView {
         carregarRascunhos();
     }
 
+    /** Espaço em volta do card para a sombra não ser cortada pela divisória. */
+    private StackPane comMargem(Region card) {
+        StackPane p = new StackPane(card);
+        p.setPadding(new Insets(4));
+        p.setMinSize(card.getMinWidth() + 8, card.getMinHeight() + 8);
+        return p;
+    }
+
     /**
-     * Tela larga: formulário à esquerda e, à direita, Rascunhos e Demanda ocupando a altura toda.
-     * Tela estreita: Rascunhos e Demanda lado a lado embaixo do formulário.
+     * Tela larga: formulário | (Rascunhos / Demanda). Tela estreita: formulário / (Rascunhos | Demanda).
+     * Nos dois casos as divisórias entre os blocos podem ser arrastadas com o mouse.
      */
     private void organizarLayout(boolean ladoALado) {
         if (modoLadoALado != null && modoLadoALado == ladoALado) return;
         modoLadoALado = ladoALado;
+        String modo = ladoALado ? "largo" : "estreito";
 
-        if (ladoALado) {
-            VBox colunaLateral = new VBox(20, rascunhosCard, demandaCard);
-            colunaLateral.setMinWidth(340);
-            VBox.setVgrow(rascunhosCard, Priority.ALWAYS);
-            VBox.setVgrow(demandaCard, Priority.ALWAYS);
-            HBox.setHgrow(colunaLateral, Priority.ALWAYS);
-            HBox.setHgrow(formCard, Priority.ALWAYS);
-            formCard.setMaxWidth(900);
-            HBox linha = new HBox(20, formCard, colunaLateral);
-            areaConteudo.getChildren().setAll(linha);
-        } else {
-            HBox linhaInferior = new HBox(20, rascunhosCard, demandaCard);
-            HBox.setHgrow(rascunhosCard, Priority.ALWAYS);
-            HBox.setHgrow(demandaCard, Priority.ALWAYS);
-            rascunhosCard.setPrefWidth(0);
-            demandaCard.setPrefWidth(0);
-            formCard.setMaxWidth(Double.MAX_VALUE);
-            VBox coluna = new VBox(20, formCard, linhaInferior);
-            VBox.setVgrow(formCard, Priority.ALWAYS);
-            areaConteudo.getChildren().setAll(coluna);
-        }
+        SplitPane blocosLaterais = criarDivisoria(
+                ladoALado ? Orientation.VERTICAL : Orientation.HORIZONTAL,
+                modo + ".laterais", 0.5, rascunhosCard, demandaCard);
+        SplitPane principal = criarDivisoria(
+                ladoALado ? Orientation.HORIZONTAL : Orientation.VERTICAL,
+                modo + ".principal", ladoALado ? 0.70 : 0.68, formCard, blocosLaterais);
+
+        areaConteudo.getChildren().setAll(principal);
+    }
+
+    private SplitPane criarDivisoria(Orientation orientacao, String chave, double posicaoPadrao, Node a, Node b) {
+        SplitPane sp = new SplitPane(a, b);
+        sp.setOrientation(orientacao);
+        sp.getStyleClass().add("painel-atender");
+        sp.setDividerPositions(PREFS.getDouble("divisoria." + chave, posicaoPadrao));
+        sp.getDividers().get(0).positionProperty().addListener((obs, antes, agora) ->
+                PREFS.putDouble("divisoria." + chave, agora.doubleValue()));
+        return sp;
     }
 
     private VBox construirFormulario() {
         VBox card = new VBox(14);
         card.setPadding(new Insets(24));
-        card.setMinWidth(520);
-        card.setPrefWidth(680);
+        card.setMinWidth(480);
         card.setStyle(ESTILO_CARD);
 
         tfNome = criarTextField("Nome do cliente", 200);
-        tfTelefone = criarTextField("(11) 99999-9999", 150);
+        tfTelefone = criarTextField("(11) 99999-9999", 170);
 
         tfTelefone.textProperty().addListener((obs, oldVal, newVal) -> {
             String formatado = Texto.formatarTelefone(newVal);
@@ -134,8 +150,8 @@ public class AtendimentoView {
         javafx.scene.image.ImageView btnWhatsApp = new javafx.scene.image.ImageView(
                 new javafx.scene.image.Image(getClass().getResourceAsStream("/images/whatsapp.png"))
         );
-        btnWhatsApp.setFitWidth(32);
-        btnWhatsApp.setFitHeight(32);
+        btnWhatsApp.setFitWidth(38);
+        btnWhatsApp.setFitHeight(38);
         btnWhatsApp.setPreserveRatio(true);
         btnWhatsApp.setStyle("-fx-cursor: hand;");
         Tooltip.install(btnWhatsApp, new Tooltip("Abrir WhatsApp"));
@@ -189,64 +205,56 @@ public class AtendimentoView {
 
         HBox linha1 = new HBox(12,
                 criarCampo("👤 Cliente", tfNome),
-                criarCampoFixo("📞 Telefone", telefoneComBotao, 220)
+                criarCampoFixo("📞 Telefone", telefoneComBotao, 250)
         );
 
         taAnotacao = new TextArea();
-        taAnotacao.setPrefRowCount(5);
-        taAnotacao.setMinHeight(110);
         taAnotacao.setWrapText(true);
+        taAnotacao.setMinHeight(60);
+        taAnotacao.setPrefHeight(PREFS.getDouble("anotacao.altura", 100));
         taAnotacao.setStyle(ESTILO_CAMPO);
         VBox campoAnotacao = criarCampo("📝 Anotação", taAnotacao);
-        VBox.setVgrow(taAnotacao, Priority.ALWAYS);
-        VBox.setVgrow(campoAnotacao, Priority.ALWAYS);
+        campoAnotacao.getChildren().add(criarAlcaRedimensionar(taAnotacao, "anotacao.altura"));
 
         cbTipo = new ComboBox<>();
         cbTipo.getItems().addAll(TipoPersonalizacao.values());
         cbTipo.setValue(TipoPersonalizacao.DTF);
-        cbTipo.setMaxWidth(Double.MAX_VALUE);
-        cbTipo.setStyle(ESTILO_COMBO);
-
         cbPagamento = new ComboBox<>();
         cbPagamento.getItems().addAll(StatusPagamento.values());
         cbPagamento.setPromptText("Selecione...");
-        cbPagamento.setMaxWidth(Double.MAX_VALUE);
-        cbPagamento.setStyle(ESTILO_COMBO);
+        cbAtendente = new ComboBox<>();
+        cbAtendente.getItems().addAll(ATENDENTES);
+        cbAtendente.setPromptText("Selecione...");
+        dpConfirmacao = new DatePicker(LocalDate.now());
+        dpEntrega = new DatePicker();
+        for (Control c : new Control[]{cbTipo, cbPagamento, cbAtendente, dpConfirmacao, dpEntrega}) {
+            c.setMaxWidth(Double.MAX_VALUE);
+            c.setPrefHeight(ALTURA_CAMPO);
+            c.setStyle(ESTILO_COMBO);
+        }
 
         HBox linha2 = new HBox(12,
                 criarCampo("🎨 Personalização", cbTipo),
                 criarCampo("💳 Pagamento", cbPagamento)
         );
 
-        dpConfirmacao = new DatePicker(LocalDate.now());
-        dpConfirmacao.setMaxWidth(Double.MAX_VALUE);
-        dpConfirmacao.setStyle(ESTILO_COMBO);
-
-        dpEntrega = new DatePicker();
-        dpEntrega.setMaxWidth(Double.MAX_VALUE);
-        dpEntrega.setStyle(ESTILO_COMBO);
-
         HBox linha3 = new HBox(12,
                 criarCampo("📅 Confirmação", dpConfirmacao),
                 criarCampo("📅 Entrega", dpEntrega)
         );
 
-        tfValor = criarTextField("Ex: 65.00", 110);
+        tfValor = criarTextField("Ex: 65.00", 130);
 
         tbACombinar = new ToggleButton("A combinar");
         tbACombinar.setMinWidth(Region.USE_PREF_SIZE);
-        tbACombinar.setStyle(
-                "-fx-font-size: 12px; -fx-background-radius: 6; " +
-                        "-fx-background-color: #ecf0f1; -fx-text-fill: #2c3e50;"
-        );
+        tbACombinar.setPrefHeight(ALTURA_CAMPO);
+        String estiloACombinar = "-fx-font-size: 14px; -fx-background-radius: 6; -fx-background-color: #ecf0f1; -fx-text-fill: #2c3e50;";
+        String estiloACombinarMarcado = "-fx-font-size: 14px; -fx-background-radius: 6; -fx-background-color: #8e44ad; -fx-text-fill: white;";
+        tbACombinar.setStyle(estiloACombinar);
         tbACombinar.selectedProperty().addListener((obs, oldVal, novoValor) -> {
             tfValor.setDisable(novoValor);
             if (novoValor) tfValor.clear();
-            tbACombinar.setStyle(novoValor
-                    ? "-fx-font-size: 12px; -fx-background-radius: 6; -fx-background-color: #8e44ad; -fx-text-fill: white;"
-                    : "-fx-font-size: 12px; -fx-background-radius: 6; -fx-background-color: #ecf0f1; -fx-text-fill: #2c3e50;"
-            );
-
+            tbACombinar.setStyle(novoValor ? estiloACombinarMarcado : estiloACombinar);
             if (novoValor) {
                 cbPagamento.setValue(StatusPagamento.PAGAR_NA_RETIRADA);
             }
@@ -254,10 +262,10 @@ public class AtendimentoView {
         });
         HBox linhaValorBotao = new HBox(6, tfValor, tbACombinar);
         linhaValorBotao.setAlignment(Pos.CENTER_LEFT);
-        VBox campoValor = criarCampoFixo("💰 Valor (R$)", linhaValorBotao, 220);
+        VBox campoValor = criarCampoFixo("💰 Valor (R$)", linhaValorBotao, 250);
 
-        tfResta = criarTextField("Valor restante", 120);
-        campoResta = criarCampoFixo("⚠ Resta (R$)", tfResta, 140);
+        tfResta = criarTextField("Valor restante", 130);
+        campoResta = criarCampoFixo("⚠ Resta (R$)", tfResta, 150);
         campoResta.setVisible(false);
         campoResta.setManaged(false);
 
@@ -267,47 +275,42 @@ public class AtendimentoView {
             campoResta.setManaged(isParcial);
         });
 
-        cbAtendente = new ComboBox<>();
-        cbAtendente.getItems().addAll(ATENDENTES);
-        cbAtendente.setPromptText("Selecione...");
-        cbAtendente.setMaxWidth(Double.MAX_VALUE);
-        cbAtendente.setStyle(ESTILO_COMBO);
-
         HBox linha4 = new HBox(12,
                 campoValor,
                 campoResta,
                 criarCampo("👩‍💼 Atendente", cbAtendente)
         );
 
-        Label lblFeedback = new Label();
-        lblFeedback.setStyle("-fx-font-size: 14px;");
+        lblFeedback = new Label();
+        lblFeedback.setStyle("-fx-font-size: 15px;");
         lblFeedback.setWrapText(true);
 
         Button btnSalvar = new Button("💾 Salvar Pedido");
-        btnSalvar.setPrefWidth(200);
-        btnSalvar.setPrefHeight(44);
+        btnSalvar.setPrefWidth(240);
+        btnSalvar.setPrefHeight(54);
         String estiloSalvar = "-fx-background-color: #27ae60; -fx-text-fill: white; " +
-                "-fx-background-radius: 8; -fx-font-size: 15px; -fx-font-weight: bold;";
-        String estiloSalvarHover = "-fx-background-color: #1e8449; -fx-text-fill: white; " +
-                "-fx-background-radius: 8; -fx-font-size: 15px; -fx-font-weight: bold;";
+                "-fx-background-radius: 8; -fx-font-size: 17px; -fx-font-weight: bold;";
+        String estiloSalvarHover = estiloSalvar.replace("#27ae60", "#1e8449");
         btnSalvar.setStyle(estiloSalvar);
         btnSalvar.setOnMouseEntered(e -> btnSalvar.setStyle(estiloSalvarHover));
         btnSalvar.setOnMouseExited(e -> btnSalvar.setStyle(estiloSalvar));
 
         Button btnSalvarRascunho = new Button("📝 Salvar Rascunho");
-        btnSalvarRascunho.setPrefWidth(200);
-        btnSalvarRascunho.setPrefHeight(44);
+        btnSalvarRascunho.setPrefWidth(240);
+        btnSalvarRascunho.setPrefHeight(54);
         btnSalvarRascunho.setStyle(
                 "-fx-background-color: #7f8c8d; -fx-text-fill: white; " +
-                        "-fx-background-radius: 8; -fx-font-size: 14px;"
+                        "-fx-background-radius: 8; -fx-font-size: 16px;"
         );
 
         btnSalvarRascunho.setOnAction(e -> {
             rascunhoDAO.salvar(montarRascunhoAtual());
+            // Limpa o formulário: senão, ao sair do Atender, o mesmo conteúdo viraria outro rascunho.
+            limparFormulario();
             carregarRascunhos();
 
-            lblFeedback.setText("📝 Rascunho salvo!");
-            lblFeedback.setStyle("-fx-text-fill: #7f8c8d; -fx-font-size: 14px;");
+            lblFeedback.setText("📝 Rascunho salvo! Para continuar, clique em \"Carregar\" nele.");
+            lblFeedback.setStyle("-fx-text-fill: #7f8c8d; -fx-font-size: 15px;");
         });
 
         btnSalvar.setOnAction(e -> {
@@ -323,7 +326,7 @@ public class AtendimentoView {
 
             if (!valido) {
                 lblFeedback.setText("⚠ Preencha os campos obrigatórios destacados em vermelho.");
-                lblFeedback.setStyle("-fx-text-fill: #e74c3c; -fx-font-size: 14px;");
+                lblFeedback.setStyle("-fx-text-fill: #e74c3c; -fx-font-size: 15px;");
                 return;
             }
             String destinatarioDemanda = tbMarco.isSelected() ? "MARCO" : tbSimone.isSelected() ? "SIMONE" : null;
@@ -346,16 +349,16 @@ public class AtendimentoView {
 
             if (!resultado.sucesso) {
                 lblFeedback.setText(resultado.mensagem);
-                lblFeedback.setStyle("-fx-text-fill: #e74c3c; -fx-font-size: 14px;");
+                lblFeedback.setStyle("-fx-text-fill: #e74c3c; -fx-font-size: 15px;");
                 return;
             }
 
             limparFormulario();
             lblFeedback.setText(resultado.mensagem);
-            lblFeedback.setStyle("-fx-text-fill: #27ae60; -fx-font-size: 14px;");
+            lblFeedback.setStyle("-fx-text-fill: #27ae60; -fx-font-size: 15px;");
         });
 
-        HBox botaoBox = new HBox(10, btnSalvar, btnSalvarRascunho);
+        HBox botaoBox = new HBox(12, btnSalvar, btnSalvarRascunho);
         botaoBox.setAlignment(Pos.CENTER_LEFT);
         VBox.setMargin(botaoBox, new Insets(6, 0, 0, 0));
 
@@ -363,11 +366,43 @@ public class AtendimentoView {
         return card;
     }
 
+    /**
+     * Alça embaixo de um campo: clicar e arrastar para cima/baixo muda a altura dele,
+     * como na borda de uma janela. A altura escolhida fica salva neste computador.
+     */
+    private Node criarAlcaRedimensionar(Region alvo, String chavePref) {
+        Region risco = new Region();
+        risco.setPrefSize(46, 4);
+        risco.setMaxSize(46, 4);
+        risco.setStyle("-fx-background-color: #bdc3c7; -fx-background-radius: 2;");
+
+        StackPane alca = new StackPane(risco);
+        alca.setPrefHeight(10);
+        alca.setMaxWidth(Double.MAX_VALUE);
+        alca.setCursor(Cursor.V_RESIZE);
+        Tooltip.install(alca, new Tooltip("Arraste para mudar a altura"));
+        alca.setOnMouseEntered(e -> risco.setStyle("-fx-background-color: #2980b9; -fx-background-radius: 2;"));
+        alca.setOnMouseExited(e -> risco.setStyle("-fx-background-color: #bdc3c7; -fx-background-radius: 2;"));
+
+        double[] inicio = new double[2]; // {y do mouse, altura}
+        alca.setOnMousePressed(e -> {
+            inicio[0] = e.getScreenY();
+            inicio[1] = alvo.getHeight();
+        });
+        alca.setOnMouseDragged(e -> {
+            double nova = Math.max(alvo.getMinHeight(), Math.min(600, inicio[1] + e.getScreenY() - inicio[0]));
+            alvo.setPrefHeight(nova);
+        });
+        alca.setOnMouseReleased(e -> PREFS.putDouble(chavePref, alvo.getPrefHeight()));
+        VBox.setMargin(alca, new Insets(-4, 0, 0, 0));
+        return alca;
+    }
+
     private VBox construirCardRascunhos() {
-        VBox card = new VBox(12);
-        card.setPadding(new Insets(24));
-        card.setMinWidth(300);
-        card.setMinHeight(200);
+        VBox card = new VBox(10);
+        card.setPadding(new Insets(18));
+        card.setMinWidth(240);
+        card.setMinHeight(130);
         card.setAlignment(Pos.TOP_LEFT);
         card.setStyle(ESTILO_CARD);
 
@@ -403,7 +438,7 @@ public class AtendimentoView {
         );
 
         Label lblRascunhosTitulo = new Label("📝 Rascunhos salvos");
-        lblRascunhosTitulo.setStyle("-fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #2c3e50;");
+        lblRascunhosTitulo.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #2c3e50;");
 
         listaRascunhos = new VBox(8);
         ScrollPane scrollRascunhos = new ScrollPane(listaRascunhos);
@@ -416,23 +451,23 @@ public class AtendimentoView {
     }
 
     private VBox construirCardDemanda() {
-        VBox card = new VBox(12);
-        card.setPadding(new Insets(24));
-        card.setMinWidth(300);
-        card.setMinHeight(220);
+        VBox card = new VBox(10);
+        card.setPadding(new Insets(18));
+        card.setMinWidth(240);
+        card.setMinHeight(150);
         card.setAlignment(Pos.TOP_LEFT);
         card.setStyle(ESTILO_CARD);
 
         Label lblDemandaTitulo = new Label("📢 Demandar (opcional)");
-        lblDemandaTitulo.setStyle("-fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #2c3e50;");
+        lblDemandaTitulo.setStyle("-fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #2c3e50;");
 
         taDemanda = new TextArea();
         taDemanda.setPromptText("Escreva a demanda relacionada a este pedido...");
-        taDemanda.setPrefRowCount(4);
-        taDemanda.setMinHeight(90);
+        taDemanda.setPrefRowCount(3);
+        taDemanda.setMinHeight(50);
         taDemanda.setWrapText(true);
         taDemanda.setStyle(
-                "-fx-font-size: 13px; -fx-background-radius: 6; " +
+                "-fx-font-size: 14px; -fx-background-radius: 6; " +
                         "-fx-border-color: #dcdde1; -fx-border-radius: 6;"
         );
         VBox.setVgrow(taDemanda, Priority.ALWAYS);
@@ -443,14 +478,14 @@ public class AtendimentoView {
         tbMarco.setToggleGroup(grupoDestinatario);
         tbSimone.setToggleGroup(grupoDestinatario);
         for (ToggleButton tb : new ToggleButton[]{tbMarco, tbSimone}) {
-            tb.setStyle("-fx-font-size: 13px;");
-            tb.setPrefHeight(34);
+            tb.setStyle("-fx-font-size: 14px;");
+            tb.setPrefHeight(36);
             tb.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(tb, Priority.ALWAYS);
         }
 
         Label lblPara = new Label("Para:");
-        lblPara.setStyle("-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: #2c3e50;");
+        lblPara.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #2c3e50;");
         HBox linhaDestinatarios = new HBox(8, lblPara, tbMarco, tbSimone);
         linhaDestinatarios.setAlignment(Pos.CENTER_LEFT);
 
@@ -539,10 +574,10 @@ public class AtendimentoView {
 
     private void carregarRascunhoNoFormulario(RascunhoPedido r) {
         // Se já tem algo sendo digitado, salva como rascunho antes de sobrescrever
-        boolean temConteudoAtual = !tfNome.getText().isBlank() || !taAnotacao.getText().isBlank() || !taDemanda.getText().isBlank();
-        if (temConteudoAtual) {
+        if (temConteudo()) {
             rascunhoDAO.salvar(montarRascunhoAtual());
         }
+        limparFormulario();
 
         tfNome.setText(r.getClienteNome() != null ? r.getClienteNome() : "");
         tfTelefone.setText(r.getClienteTelefone() != null ? r.getClienteTelefone() : "");
@@ -591,6 +626,10 @@ public class AtendimentoView {
         carregarRascunhos();
     }
 
+    private boolean temConteudo() {
+        return !tfNome.getText().isBlank() || !taAnotacao.getText().isBlank() || !taDemanda.getText().isBlank();
+    }
+
     private void limparFormulario() {
         tfNome.clear();
         tfTelefone.clear();
@@ -618,17 +657,17 @@ public class AtendimentoView {
         tfValor.setStyle(ESTILO_CAMPO);
     }
 
-    private VBox criarCampo(String labelTexto, javafx.scene.Node campo) {
+    private VBox criarCampo(String labelTexto, Node campo) {
         Label lbl = new Label(labelTexto);
-        lbl.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #2c3e50;");
+        lbl.setStyle(ESTILO_ROTULO);
         VBox box = new VBox(6, lbl, campo);
         HBox.setHgrow(box, Priority.ALWAYS);
         return box;
     }
 
-    private VBox criarCampoFixo(String labelTexto, javafx.scene.Node campo, double largura) {
+    private VBox criarCampoFixo(String labelTexto, Node campo, double largura) {
         Label lbl = new Label(labelTexto);
-        lbl.setStyle("-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #2c3e50;");
+        lbl.setStyle(ESTILO_ROTULO);
         VBox box = new VBox(6, lbl, campo);
         box.setPrefWidth(largura);
         box.setMinWidth(largura);
@@ -640,7 +679,7 @@ public class AtendimentoView {
         TextField tf = new TextField();
         tf.setPromptText(prompt);
         tf.setPrefWidth(largura);
-        tf.setPrefHeight(38);
+        tf.setPrefHeight(ALTURA_CAMPO);
         tf.setStyle(ESTILO_CAMPO);
         return tf;
     }
@@ -663,8 +702,7 @@ public class AtendimentoView {
     }
 
     public void salvarRascunhoAutomatico() {
-        boolean temConteudo = !tfNome.getText().isBlank() || !taAnotacao.getText().isBlank() || !taDemanda.getText().isBlank();
-        if (temConteudo) {
+        if (temConteudo()) {
             rascunhoDAO.salvar(montarRascunhoAtual());
         }
     }

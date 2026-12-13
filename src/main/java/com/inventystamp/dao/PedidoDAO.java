@@ -18,7 +18,7 @@ public class PedidoDAO {
     private static final Set<String> COLUNAS_EDITAVEIS = Set.of(
             "cliente_nome", "cliente_telefone", "anotacao", "tipo_personalizacao", "data_entrega",
             "valor", "valor_a_combinar", "status_pagamento", "resta", "atendente",
-            "precisa_nf", "precisa_cupomfiscal", "o_que_falta", "situacao", "concluido_em"
+            "precisa_nf", "precisa_cupomfiscal", "o_que_falta", "situacao", "concluido_em", "no_cesto"
     );
 
     public List<Pedido> listarTodos() {
@@ -168,6 +168,7 @@ public class PedidoDAO {
         p.setCriadoEm(rs.getTimestamp("criado_em").toLocalDateTime());
         // Colunas criadas pela MigracaoDB (1.1.0): se a migração ainda não rodou, seguem vazias.
         if (colunas.contains("o_que_falta")) p.setOQueFalta(rs.getString("o_que_falta"));
+        if (colunas.contains("no_cesto")) p.setNoCesto(rs.getBoolean("no_cesto"));
         if (colunas.contains("concluido_em")) {
             Timestamp concluido = rs.getTimestamp("concluido_em");
             if (concluido != null) p.setConcluidoEm(concluido.toLocalDateTime());

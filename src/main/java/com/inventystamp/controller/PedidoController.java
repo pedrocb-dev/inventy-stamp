@@ -210,12 +210,19 @@ public class PedidoController {
         if (gravar(p, "precisa_cupomfiscal", novo)) p.setPrecisaNotinha(novo);
     }
 
+    public void alternarNoCesto(Pedido p) {
+        boolean novo = !p.isNoCesto();
+        if (gravar(p, "no_cesto", novo)) p.setNoCesto(novo);
+    }
+
     public void alternarNotaFiscal(Pedido p) {
         boolean novo = !p.isPrecisaNf();
         if (gravar(p, "precisa_nf", novo)) p.setPrecisaNf(novo);
     }
 
+    /** Cancela o pedido: apaga antes as demandas dele, para não ficarem órfãs nem travarem a exclusão. */
     public void removerPedido(int id) {
+        demandaPedidoDAO.deletarPorPedido(id);
         pedidoDAO.deletar(id);
     }
 

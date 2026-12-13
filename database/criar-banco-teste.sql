@@ -1,4 +1,4 @@
--- Cria do zero um banco de TESTE do Inventy Stamp (versão 1.1.0).
+-- Cria do zero um banco de TESTE do Inventy Stamp (versão 1.2.0).
 -- Estrutura montada a partir das consultas do aplicativo (pasta dao/); pode diferir em
 -- detalhes do banco da loja, mas tem todas as tabelas e colunas que o aplicativo usa.
 --
@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS pedidos (
     valor_a_combinar    BOOLEAN      NOT NULL DEFAULT FALSE,
     o_que_falta         TEXT,
     concluido_em        DATETIME,
+    no_cesto            BOOLEAN      NOT NULL DEFAULT FALSE,
     criado_em           TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 

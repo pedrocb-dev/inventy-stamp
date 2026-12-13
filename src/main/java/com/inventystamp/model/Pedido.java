@@ -24,6 +24,7 @@ public class Pedido {
     private boolean valorACombinar;
     private String oQueFalta;
     private LocalDateTime concluidoEm;
+    private boolean noCesto;
 
     public Pedido() {}
 
@@ -83,4 +84,7 @@ public class Pedido {
 
     public LocalDateTime getConcluidoEm() { return concluidoEm; }
     public void setConcluidoEm(LocalDateTime concluidoEm) { this.concluidoEm = concluidoEm; }
+
+    public boolean isNoCesto() { return noCesto; }
+    public void setNoCesto(boolean noCesto) { this.noCesto = noCesto; }
 }
