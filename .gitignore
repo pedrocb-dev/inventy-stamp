@@ -37,3 +37,10 @@ build/
 
 ### Mac OS ###
 .DS_Store
+### Inventy Stamp ###
+# versões geradas pelo empacotar.sh
+dist/
+# configuração local de desenvolvimento (tem senhas); o modelo fica em distribuicao/config.properties
+/config.properties
+/inventy-stamp.log
+distribuicao/config.local.properties

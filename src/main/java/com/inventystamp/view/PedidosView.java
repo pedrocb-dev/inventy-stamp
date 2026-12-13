@@ -3,19 +3,30 @@ package com.inventystamp.view;
 import com.inventystamp.controller.DemandaController;
 import com.inventystamp.controller.PedidoController;
 import com.inventystamp.model.*;
+import com.inventystamp.util.Sistema;
+import com.inventystamp.util.Texto;
 import javafx.animation.FadeTransition;
+import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.Cursor;
+import javafx.scene.Node;
 import javafx.scene.control.*;
+import javafx.scene.input.MouseButton;
 import javafx.scene.layout.*;
 import javafx.util.Duration;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.List;
+import java.util.*;
+import java.util.function.Function;
 
 public class PedidosView {
+
+    /** Marca campos editados direto no card: o auto-refresh espera enquanto um deles está em foco. */
+    private static final String EDICAO_NO_CARD = "inventy.edicaoNoCard";
 
     private final PedidoController pedidoController = new PedidoController();
     private final DemandaController demandaController = new DemandaController();
@@ -25,15 +36,45 @@ public class PedidosView {
     private GridPane gridPedidos;
     private GridPane gridDemandas;
     private Button btnAbaPedidos, btnAbaDemandas;
-    private Label lblContadorDtf;
+    private final Map<FaixaPrazo, Label> legendaPrazos = new EnumMap<>(FaixaPrazo.class);
     private Label lblContadorDemandas;
 
     private String textoPesquisa = "";
     private String textoPesquisaDemanda = "";
-    private final java.util.Set<TipoPersonalizacao> filtrosSelecionados = new java.util.HashSet<>();
-    private final java.util.Set<String> filtrosDemandaSelecionados = new java.util.HashSet<>();
+    private final Set<TipoPersonalizacao> filtrosSelecionados = new HashSet<>();
+    private boolean filtroNotinha = false;
+    private boolean filtroNotaFiscal = false;
+    private final Set<String> filtrosDemandaSelecionados = new HashSet<>();
 
     private final DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+    /** Faixas de prazo de entrega, com a cor usada na barra do card e na legenda. */
+    private enum FaixaPrazo {
+        ATRASADO("#000000", "white", "fora do prazo", "Data de entrega já passou"),
+        HOJE("#e74c3c", "white", "para hoje", "Entrega hoje"),
+        PROXIMOS("#f39c12", "#2c3e50", "em 1 a 2 dias", "Entrega amanhã ou depois de amanhã"),
+        FOLGA("#27ae60", "white", "com folga", "Entrega em 3 dias ou mais");
+
+        final String cor;
+        final String corTexto;
+        final String descricao;
+        final String dica;
+
+        FaixaPrazo(String cor, String corTexto, String descricao, String dica) {
+            this.cor = cor;
+            this.corTexto = corTexto;
+            this.descricao = descricao;
+            this.dica = dica;
+        }
+
+        static FaixaPrazo de(LocalDate dataEntrega) {
+            LocalDate hoje = LocalDate.now();
+            if (dataEntrega.isBefore(hoje)) return ATRASADO;
+            if (dataEntrega.isEqual(hoje)) return HOJE;
+            if (!dataEntrega.isAfter(hoje.plusDays(2))) return PROXIMOS;
+            return FOLGA;
+        }
+    }
 
     public PedidosView() {
         construir();
@@ -95,14 +136,26 @@ public class PedidosView {
         carregarPedidos();
         carregarDemandas();
 
-        javafx.animation.Timeline autoRefresh = new javafx.animation.Timeline(
-                new javafx.animation.KeyFrame(javafx.util.Duration.minutes(1), e -> {
-                    carregarPedidos();
-                    carregarDemandas();
-                })
-        );
+        javafx.animation.Timeline autoRefresh = new javafx.animation.Timeline();
+        autoRefresh.getKeyFrames().add(new javafx.animation.KeyFrame(Duration.minutes(1), e -> {
+            // Tela fechada (trocou de menu ou voltou ao início): para de atualizar.
+            if (root.getScene() == null || root.getScene().getWindow() == null) {
+                autoRefresh.stop();
+                return;
+            }
+            // Não recria os cards enquanto alguém está digitando dentro de um deles.
+            if (editandoNoCard()) return;
+            carregarPedidos();
+            carregarDemandas();
+        }));
         autoRefresh.setCycleCount(javafx.animation.Timeline.INDEFINITE);
         autoRefresh.play();
+    }
+
+    private boolean editandoNoCard() {
+        if (root.getScene() == null) return false;
+        Node foco = root.getScene().getFocusOwner();
+        return foco != null && foco.getProperties().containsKey(EDICAO_NO_CARD);
     }
 
     private void atualizarEstiloAbas(boolean pedidosAtiva) {
@@ -124,56 +177,81 @@ public class PedidosView {
         Label titulo = new Label("📋 Pedidos");
         titulo.setStyle("-fx-font-size: 22px; -fx-font-weight: bold; -fx-text-fill: #2c3e50;");
 
-        lblContadorDtf = new Label();
-        lblContadorDtf.setStyle(
-                "-fx-font-size: 13px; -fx-text-fill: white; -fx-font-weight: bold; " +
-                        "-fx-background-color: #e67e22; -fx-background-radius: 20; -fx-padding: 6 14 6 14;"
-        );
-        lblContadorDtf.setVisible(false);
-        lblContadorDtf.setManaged(false);
+        HBox legenda = new HBox(8);
+        legenda.setAlignment(Pos.CENTER_LEFT);
+        for (FaixaPrazo faixa : FaixaPrazo.values()) {
+            Label lbl = new Label();
+            lbl.setStyle(
+                    "-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: " + faixa.corTexto + "; " +
+                            "-fx-background-color: " + faixa.cor + "; -fx-background-radius: 20; -fx-padding: 6 14 6 14;"
+            );
+            Tooltip.install(lbl, new Tooltip(faixa.dica));
+            legendaPrazos.put(faixa, lbl);
+            legenda.getChildren().add(lbl);
+        }
 
-        HBox cabecalhoPedidos = new HBox(14, titulo, lblContadorDtf);
+        HBox cabecalhoPedidos = new HBox(14, titulo, legenda);
         cabecalhoPedidos.setAlignment(Pos.CENTER_LEFT);
 
         Label lblFiltrarTitulo = new Label("Filtrar:");
         lblFiltrarTitulo.setStyle("-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: white;");
 
         Button btnFiltroTodos = new Button("Todos");
-        btnFiltroTodos.setStyle(estiloChip(false));
+        btnFiltroTodos.setStyle(estiloChip(true));
 
-        java.util.List<ToggleButton> chipsTipo = new java.util.ArrayList<>();
+        List<ToggleButton> chipsTipo = new ArrayList<>();
         for (TipoPersonalizacao tipo : TipoPersonalizacao.values()) {
             ToggleButton chip = criarChipFiltro(tipo.name());
+            chip.setUserData(tipo);
             chipsTipo.add(chip);
         }
 
+        ToggleButton chipNotinha = criarChipFiltro("🧾 Notinha");
+        ToggleButton chipNotaFiscal = criarChipFiltro("📄 Nota Fiscal");
+
+        Runnable atualizarTodos = () -> btnFiltroTodos.setStyle(estiloChip(
+                filtrosSelecionados.isEmpty() && !filtroNotinha && !filtroNotaFiscal));
+
         for (ToggleButton chip : chipsTipo) {
             chip.setOnAction(e -> {
-                TipoPersonalizacao tipoDoChip = TipoPersonalizacao.valueOf(chip.getText());
+                TipoPersonalizacao tipoDoChip = (TipoPersonalizacao) chip.getUserData();
                 if (chip.isSelected()) filtrosSelecionados.add(tipoDoChip);
                 else filtrosSelecionados.remove(tipoDoChip);
-
-                boolean nenhumEspecificoSelecionado = filtrosSelecionados.isEmpty();
-                btnFiltroTodos.setStyle(estiloChip(nenhumEspecificoSelecionado));
-
+                atualizarTodos.run();
                 carregarPedidos();
             });
         }
+        chipNotinha.setOnAction(e -> {
+            filtroNotinha = chipNotinha.isSelected();
+            atualizarTodos.run();
+            carregarPedidos();
+        });
+        chipNotaFiscal.setOnAction(e -> {
+            filtroNotaFiscal = chipNotaFiscal.isSelected();
+            atualizarTodos.run();
+            carregarPedidos();
+        });
 
         btnFiltroTodos.setOnAction(e -> {
             filtrosSelecionados.clear();
-            for (ToggleButton chip : chipsTipo) {
-                chip.setSelected(false);
-            }
-            btnFiltroTodos.setStyle(estiloChip(true));
+            filtroNotinha = false;
+            filtroNotaFiscal = false;
+            for (ToggleButton chip : chipsTipo) chip.setSelected(false);
+            chipNotinha.setSelected(false);
+            chipNotaFiscal.setSelected(false);
+            atualizarTodos.run();
             carregarPedidos();
         });
+
+        Separator divisor = new Separator(javafx.geometry.Orientation.VERTICAL);
+        divisor.setPrefHeight(24);
 
         FlowPane filtros = new FlowPane(8, 8);
         filtros.setAlignment(Pos.CENTER_LEFT);
         filtros.getChildren().add(lblFiltrarTitulo);
         filtros.getChildren().add(btnFiltroTodos);
         filtros.getChildren().addAll(chipsTipo);
+        filtros.getChildren().addAll(divisor, chipNotinha, chipNotaFiscal);
 
         VBox compartimentoFiltros = new VBox(filtros);
         compartimentoFiltros.setPadding(new Insets(14));
@@ -187,7 +265,7 @@ public class PedidosView {
                         "-fx-border-color: #dcdde1; -fx-border-radius: 6;"
         );
         tfPesquisa.textProperty().addListener((obs, oldVal, newVal) -> {
-            textoPesquisa = newVal.toLowerCase().trim();
+            textoPesquisa = Texto.normalizar(newVal);
             carregarPedidos();
         });
 
@@ -223,38 +301,19 @@ public class PedidosView {
                 .filter(p -> p.getSituacao() != SituacaoPedido.PRONTO)
                 .toList();
 
-        long dtfsPendentes = todosPedidosAtivos.stream()
-                .filter(p -> p.getTipoPersonalizacao() == TipoPersonalizacao.DTF && !p.isDtfMontado())
-                .count();
-
-        if (dtfsPendentes > 0) {
-            lblContadorDtf.setText("🔶 " + dtfsPendentes + " DTF(s) para montar");
-            lblContadorDtf.setVisible(true);
-            lblContadorDtf.setManaged(true);
-        } else {
-            lblContadorDtf.setVisible(false);
-            lblContadorDtf.setManaged(false);
+        Map<FaixaPrazo, Long> contagem = new EnumMap<>(FaixaPrazo.class);
+        for (Pedido p : todosPedidosAtivos) contagem.merge(FaixaPrazo.de(p.getDataEntrega()), 1L, Long::sum);
+        for (FaixaPrazo faixa : FaixaPrazo.values()) {
+            legendaPrazos.get(faixa).setText(contagem.getOrDefault(faixa, 0L) + " " + faixa.descricao);
         }
 
         List<Pedido> pedidos = todosPedidosAtivos.stream()
                 .filter(p -> filtrosSelecionados.isEmpty() || filtrosSelecionados.contains(p.getTipoPersonalizacao()))
-                .filter(p -> {
-                    if (textoPesquisa.isBlank()) return true;
-                    String nome = p.getClienteNome() != null ? p.getClienteNome().toLowerCase() : "";
-                    String codigo = extrairCodigo(p.getClienteTelefone()).toLowerCase();
-                    String telefone = p.getClienteTelefone() != null ? p.getClienteTelefone().toLowerCase() : "";
-                    String anotacao = p.getAnotacao() != null ? p.getAnotacao().toLowerCase() : "";
-                    String dataEntrega = p.getDataEntrega() != null ? p.getDataEntrega().format(fmt).toLowerCase() : "";
-                    String dataConfirmacao = p.getDataConfirmacao() != null ? p.getDataConfirmacao().format(fmt).toLowerCase() : "";
-                    String atendente = p.getAtendente() != null ? p.getAtendente().toLowerCase() : "";
-                    String nf = p.isPrecisaNf() ? "nf nota fiscal" : "";
-                    String cupomFiscal = p.isPrecisaCupomFiscal() ? "cupom fiscal" : "";
-                    return nome.contains(textoPesquisa) || codigo.contains(textoPesquisa)
-                            || telefone.contains(textoPesquisa) || anotacao.contains(textoPesquisa)
-                            || dataEntrega.contains(textoPesquisa) || dataConfirmacao.contains(textoPesquisa)
-                            || atendente.contains(textoPesquisa) || nf.contains(textoPesquisa) || cupomFiscal.contains(textoPesquisa);
-                })
-                .sorted((a, b) -> a.getDataEntrega().compareTo(b.getDataEntrega()))
+                .filter(p -> (!filtroNotinha && !filtroNotaFiscal)
+                        || (filtroNotinha && p.isPrecisaNotinha())
+                        || (filtroNotaFiscal && p.isPrecisaNf()))
+                .filter(p -> textoPesquisa.isBlank() || textoDeBusca(p).contains(textoPesquisa))
+                .sorted(Comparator.comparing(Pedido::getDataEntrega))
                 .toList();
 
         if (pedidos.isEmpty()) {
@@ -279,6 +338,22 @@ public class PedidosView {
         }
     }
 
+    /** Tudo que a barra de busca encontra num pedido, já sem acentos e em minúsculas. */
+    private String textoDeBusca(Pedido p) {
+        StringJoiner sj = new StringJoiner(" | ");
+        sj.add(nvl(p.getClienteNome()));
+        sj.add(extrairCodigo(p.getClienteTelefone()));
+        sj.add(nvl(p.getClienteTelefone()));
+        sj.add(nvl(p.getAnotacao()));
+        sj.add(nvl(p.getOQueFalta()));
+        sj.add(p.getDataEntrega() != null ? p.getDataEntrega().format(fmt) : "");
+        sj.add(p.getDataConfirmacao() != null ? p.getDataConfirmacao().format(fmt) : "");
+        sj.add(nvl(p.getAtendente()));
+        if (p.isPrecisaNf()) sj.add("nf nota fiscal");
+        if (p.isPrecisaNotinha()) sj.add("notinha");
+        return Texto.normalizar(sj.toString());
+    }
+
     private VBox criarCardPedido(Pedido p) {
         VBox card = new VBox();
         card.setPadding(new Insets(14));
@@ -289,98 +364,99 @@ public class PedidosView {
                         "-fx-effect: dropshadow(gaussian, rgba(0,0,0,0.08), 6, 0, 0, 2);"
         );
 
+        FaixaPrazo faixa = FaixaPrazo.de(p.getDataEntrega());
+
         HBox barra = new HBox();
         barra.setPrefHeight(6);
         barra.setMaxWidth(Double.MAX_VALUE);
-        barra.setStyle("-fx-background-color: " + getCorPrazo(p.getDataEntrega()) + "; -fx-background-radius: 4;");
+        barra.setStyle("-fx-background-color: " + faixa.cor + "; -fx-background-radius: 4;");
+
+        // ---------- Coluna esquerda: informações (clique para editar) ----------
 
         String codigo = extrairCodigo(p.getClienteTelefone());
         Label lblNome = new Label(p.getClienteNome() + (codigo.isEmpty() ? "" : " " + codigo));
         lblNome.setStyle("-fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #2c3e50;");
         lblNome.setWrapText(true);
-
-        StackPane iconeSinalDtf = new StackPane();
-        iconeSinalDtf.setPrefSize(22, 20);
-        iconeSinalDtf.setStyle("-fx-cursor: hand;");
-
-        javafx.scene.shape.Polygon trianguloDtf = new javafx.scene.shape.Polygon();
-        trianguloDtf.getPoints().addAll(11.0, 0.0, 22.0, 20.0, 0.0, 20.0);
-        trianguloDtf.setFill(javafx.scene.paint.Color.web("#e67e22"));
-
-        Label exclamacaoDtf = new Label("!");
-        exclamacaoDtf.setStyle("-fx-text-fill: white; -fx-font-size: 11px; -fx-font-weight: bold; -fx-font-family: 'Arial';");
-        exclamacaoDtf.setTranslateY(2);
-
-        iconeSinalDtf.getChildren().addAll(trianguloDtf, exclamacaoDtf);
-
-        boolean mostrarSinalDtf = p.getTipoPersonalizacao() == TipoPersonalizacao.DTF && !p.isDtfMontado();
-        iconeSinalDtf.setVisible(mostrarSinalDtf);
-        iconeSinalDtf.setManaged(mostrarSinalDtf);
-
-        iconeSinalDtf.setOnMouseClicked(e -> {
-            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION, "O DTF foi montado?", ButtonType.YES, ButtonType.NO);
-            confirm.setHeaderText(null);
-            confirm.showAndWait().ifPresent(r -> {
-                if (r == ButtonType.YES) {
-                    p.setDtfMontado(true);
-                    pedidoController.editarPedido(p);
-                    iconeSinalDtf.setVisible(false);
-                    iconeSinalDtf.setManaged(false);
-                    carregarPedidos();
-                }
-            });
-        });
+        tornarEditavel(lblNome, "Clique para alterar o nome do cliente", () -> editarNome(p));
 
         Label lblTipo = new Label(p.getTipoPersonalizacao().name());
         lblTipo.setStyle(
                 "-fx-background-color: #ecf0f1; -fx-padding: 2 8 2 8; " +
                         "-fx-background-radius: 10; -fx-font-size: 13px; -fx-text-fill: #7f8c8d;"
         );
+        tornarEditavel(lblTipo, "Clique para alterar a personalização", () -> editarTipo(p));
+
+        boolean temTelefone = p.getClienteTelefone() != null && !p.getClienteTelefone().isBlank();
+        Label lblTelefone = new Label(temTelefone ? "📞 " + p.getClienteTelefone() : "📞 Adicionar telefone");
+        lblTelefone.setStyle("-fx-font-size: 13px; -fx-text-fill: " + (temTelefone ? "#7f8c8d" : "#b2bec3") + ";");
+        tornarEditavel(lblTelefone, "Clique para alterar o telefone", () -> editarTelefone(p));
 
         Label lblEntrega = new Label("📅 Entrega: " + p.getDataEntrega().format(fmt));
         lblEntrega.setStyle("-fx-font-size: 14px; -fx-text-fill: #7f8c8d;");
         lblEntrega.setWrapText(true);
+        tornarEditavel(lblEntrega, "Clique para alterar a data de entrega", () -> editarEntrega(p));
 
         VBox infoValor = new VBox(2);
+        Label lblValor;
         if (p.isValorACombinar()) {
-            Label lblValor = new Label("💰 Valor a combinar");
+            lblValor = new Label("💰 Valor a combinar");
             lblValor.setStyle("-fx-font-size: 14px; -fx-text-fill: #e67e22; -fx-font-weight: bold;");
-            infoValor.getChildren().add(lblValor);
         } else if (p.getValor() != null) {
-            Label lblValor = new Label("💰 Valor: R$ " + p.getValor().setScale(2, java.math.RoundingMode.HALF_UP));
+            lblValor = new Label("💰 Valor: " + moeda(p.getValor()));
             lblValor.setStyle("-fx-font-size: 14px; -fx-text-fill: #2c3e50;");
-            infoValor.getChildren().add(lblValor);
+        } else {
+            lblValor = new Label("💰 Informar valor");
+            lblValor.setStyle("-fx-font-size: 14px; -fx-text-fill: #b2bec3;");
         }
-        if (p.getResta() != null) {
-            Label lblResta = new Label("⚠ Resta: R$ " + p.getResta().setScale(2, java.math.RoundingMode.HALF_UP));
+        tornarEditavel(lblValor, "Clique para alterar o valor", () -> editarValor(p));
+        infoValor.getChildren().add(lblValor);
+
+        if (p.getStatusPagamento() == StatusPagamento.PARCIAL) {
+            Label lblResta = new Label("⚠ Resta: " + (p.getResta() != null ? moeda(p.getResta()) : "informar"));
             lblResta.setStyle("-fx-font-size: 14px; -fx-text-fill: #e74c3c; -fx-font-weight: bold;");
+            tornarEditavel(lblResta, "Clique para alterar quanto falta pagar", () -> editarResta(p));
             infoValor.getChildren().add(lblResta);
         }
 
         Label lblPagamento = new Label("💳 " + p.getStatusPagamento().name());
         lblPagamento.setStyle("-fx-font-size: 13px; -fx-text-fill: #7f8c8d;");
+        tornarEditavel(lblPagamento, "Clique para alterar o pagamento", () -> editarPagamento(p));
 
-        Label lblNF = new Label(p.isPrecisaNf() ? "🧾 Precisa de NF" : "");
-        lblNF.setStyle("-fx-font-size: 13px; -fx-text-fill: #e67e22; -fx-font-weight: bold;");
+        boolean temAtendente = p.getAtendente() != null && !p.getAtendente().isBlank();
+        Label lblAtendente = new Label(temAtendente ? "👩‍💼 Atendente: " + p.getAtendente() : "👩‍💼 Definir atendente");
+        lblAtendente.setStyle("-fx-font-size: 13px; -fx-text-fill: " + (temAtendente ? "#7f8c8d" : "#b2bec3") + ";");
+        tornarEditavel(lblAtendente, "Clique para alterar a atendente", () -> editarAtendente(p));
 
-        Label lblCupomFiscal = new Label(p.isPrecisaCupomFiscal() ? "🧾 Precisa de cupom fiscal" : "");
-        lblCupomFiscal.setStyle("-fx-font-size: 13px; -fx-text-fill: #e67e22; -fx-font-weight: bold;");
+        VBox colunaEsquerda = new VBox(10, lblNome, lblTipo, lblTelefone, lblEntrega, infoValor, lblPagamento, lblAtendente);
+        colunaEsquerda.setPrefWidth(140);
+        colunaEsquerda.setMinWidth(0);
+        HBox.setHgrow(colunaEsquerda, Priority.ALWAYS);
 
-        Label lblTelefone = new Label(p.getClienteTelefone() != null && !p.getClienteTelefone().isBlank() ? "📞 " + p.getClienteTelefone() : "");
-        lblTelefone.setStyle("-fx-font-size: 13px; -fx-text-fill: #7f8c8d;");
+        // ---------- Coluna do meio: anotações e "O que falta?" ----------
 
-        Label lblAtendente = new Label(p.getAtendente() != null ? "👩‍💼 Atendente: " + p.getAtendente() : "");
-        lblAtendente.setStyle("-fx-font-size: 13px; -fx-text-fill: #7f8c8d;");
+        Label lblTituloAnotacao = criarTituloSecao("📝 Anotações", "#d5dbdb", "#2c3e50");
 
-        Label lblAnotacao = new Label(p.getAnotacao() != null ? p.getAnotacao() : "");
-        lblAnotacao.setStyle("-fx-font-size: 13px; -fx-text-fill: #555;");
+        boolean temAnotacao = p.getAnotacao() != null && !p.getAnotacao().isBlank();
+        Label lblAnotacao = new Label(temAnotacao ? p.getAnotacao() : "Clique para adicionar anotações");
+        lblAnotacao.setStyle("-fx-font-size: 13px; -fx-text-fill: " + (temAnotacao ? "#555" : "#b2bec3") + ";");
         lblAnotacao.setWrapText(true);
+        lblAnotacao.setMaxWidth(200);
+        tornarEditavel(lblAnotacao, "Clique para editar as anotações", () -> editarAnotacao(p));
+
+        VBox colunaMeio = new VBox(6, lblTituloAnotacao, lblAnotacao);
+        colunaMeio.setAlignment(Pos.TOP_CENTER);
+        colunaMeio.setPrefWidth(240);
+        colunaMeio.setMinWidth(0);
+        HBox.setHgrow(colunaMeio, Priority.ALWAYS);
+
+        if (faixa == FaixaPrazo.ATRASADO) {
+            colunaMeio.getChildren().addAll(criarCampoOQueFalta(p));
+        }
+
+        // ---------- Coluna direita: ações ----------
 
         Button btnConcluir = new Button("📦 Pedido Entregue");
         btnConcluir.setStyle("-fx-background-color: #27ae60; -fx-text-fill: white; -fx-background-radius: 5; -fx-font-size: 13px;");
-
-        Button btnEditar = new Button("✏ Editar");
-        btnEditar.setStyle("-fx-background-color: #3498db; -fx-text-fill: white; -fx-background-radius: 5; -fx-font-size: 13px;");
 
         Button btnRemover = new Button("🗑 Cancelar");
         btnRemover.setStyle("-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-background-radius: 5; -fx-font-size: 13px;");
@@ -389,9 +465,15 @@ public class PedidosView {
         btnImprimir.setStyle("-fx-background-color: #7f8c8d; -fx-text-fill: white; -fx-background-radius: 5; -fx-font-size: 13px;");
         btnImprimir.setOnAction(e -> imprimirEtiqueta(p));
 
-        Button btnCupomFiscal = new Button("🧾 Cupom Fiscal");
-        btnCupomFiscal.setStyle("-fx-background-color: #8e44ad; -fx-text-fill: white; -fx-background-radius: 5; -fx-font-size: 13px;");
-        btnCupomFiscal.setOnAction(e -> gerarECopiarCupomFiscal(p));
+        Button btnGerarNotinha = new Button("🧾 Gerar Notinha");
+        btnGerarNotinha.setStyle("-fx-background-color: #8e44ad; -fx-text-fill: white; -fx-background-radius: 5; -fx-font-size: 13px;");
+        btnGerarNotinha.setOnAction(e -> gerarECopiarNotinha(p));
+
+        for (Button b : new Button[]{btnConcluir, btnRemover, btnImprimir, btnGerarNotinha}) {
+            aplicarEfeitoHover(b);
+            b.setPrefWidth(140);
+            b.setPrefHeight(40);
+        }
 
         javafx.scene.image.ImageView btnWhatsApp = new javafx.scene.image.ImageView(
                 new javafx.scene.image.Image(getClass().getResourceAsStream("/images/whatsapp.png"))
@@ -403,23 +485,33 @@ public class PedidosView {
         Tooltip.install(btnWhatsApp, new Tooltip("Abrir WhatsApp do cliente"));
         btnWhatsApp.setOnMouseClicked(e -> abrirWhatsAppCliente(p));
 
-        javafx.animation.ScaleTransition escalarCimaWpp = new javafx.animation.ScaleTransition(javafx.util.Duration.millis(150), btnWhatsApp);
+        javafx.animation.ScaleTransition escalarCimaWpp = new javafx.animation.ScaleTransition(Duration.millis(150), btnWhatsApp);
         escalarCimaWpp.setToX(1.15);
         escalarCimaWpp.setToY(1.15);
-        javafx.animation.ScaleTransition escalarBaixoWpp = new javafx.animation.ScaleTransition(javafx.util.Duration.millis(150), btnWhatsApp);
+        javafx.animation.ScaleTransition escalarBaixoWpp = new javafx.animation.ScaleTransition(Duration.millis(150), btnWhatsApp);
         escalarBaixoWpp.setToX(1.0);
         escalarBaixoWpp.setToY(1.0);
         btnWhatsApp.setOnMouseEntered(e -> { escalarBaixoWpp.stop(); escalarCimaWpp.playFromStart(); });
         btnWhatsApp.setOnMouseExited(e -> { escalarCimaWpp.stop(); escalarBaixoWpp.playFromStart(); });
 
-        for (Button b : new Button[]{btnConcluir, btnEditar, btnRemover, btnImprimir, btnCupomFiscal}) {
-            aplicarEfeitoHover(b);
-        }
+        ToggleButton tbNotinha = criarMarcador("Notinha", "#8e44ad", p.isPrecisaNotinha(),
+                "Precisa de notinha? Clique para marcar ou desmarcar.");
+        tbNotinha.setOnAction(e -> {
+            pedidoController.alternarNotinha(p);
+            tbNotinha.setSelected(p.isPrecisaNotinha()); // volta ao estado real se não gravou
+            if (filtroNotinha || filtroNotaFiscal) carregarPedidos();
+        });
 
-        for (Button b : new Button[]{btnConcluir, btnEditar, btnRemover, btnImprimir, btnCupomFiscal}) {
-            b.setPrefWidth(130);
-            b.setPrefHeight(40);
-        }
+        ToggleButton tbNotaFiscal = criarMarcador("NF", "#e67e22", p.isPrecisaNf(),
+                "Precisa de nota fiscal? Clique para marcar ou desmarcar.");
+        tbNotaFiscal.setOnAction(e -> {
+            pedidoController.alternarNotaFiscal(p);
+            tbNotaFiscal.setSelected(p.isPrecisaNf());
+            if (filtroNotinha || filtroNotaFiscal) carregarPedidos();
+        });
+
+        HBox linhaMarcadores = new HBox(8, btnWhatsApp, tbNotinha, tbNotaFiscal);
+        linhaMarcadores.setAlignment(Pos.CENTER);
 
         btnConcluir.setOnAction(e -> {
             String erroValor = pedidoController.validarConclusao(p);
@@ -428,32 +520,13 @@ public class PedidosView {
                 return;
             }
 
-            TextInputDialog dialogPecas = new TextInputDialog();
-            dialogPecas.setTitle("Quantidade de Peças");
-            dialogPecas.setHeaderText("Quantas peças (exato ou aproximado) tinha este pedido?");
-            dialogPecas.setContentText("Quantidade:");
+            Alert confirmar = new Alert(Alert.AlertType.CONFIRMATION,
+                    "Confirmar a entrega do pedido de " + p.getClienteNome() + "?", ButtonType.YES, ButtonType.NO);
+            prepararDialogo(confirmar, "Pedido Entregue");
+            confirmar.setHeaderText(null);
+            if (confirmar.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) return;
 
-            java.util.Optional<String> resultadoPecas = dialogPecas.showAndWait();
-            if (resultadoPecas.isEmpty() || resultadoPecas.get().isBlank()) {
-                mostrarAlerta("⚠ Informe a quantidade de peças para concluir o pedido.");
-                return;
-            }
-
-            int quantidadePecas;
-            try {
-                quantidadePecas = Integer.parseInt(resultadoPecas.get().trim());
-            } catch (NumberFormatException ex) {
-                mostrarAlerta("⚠ Digite um número válido de peças.");
-                return;
-            }
-
-            String erroPecas = pedidoController.validarQuantidadePecas(quantidadePecas);
-            if (erroPecas != null) {
-                mostrarAlerta(erroPecas);
-                return;
-            }
-
-            pedidoController.concluirPedido(p, quantidadePecas);
+            pedidoController.concluirPedido(p);
 
             card.setStyle(
                     "-fx-background-color: #d5f5e3; -fx-background-radius: 8; " +
@@ -469,10 +542,9 @@ public class PedidosView {
             fade.play();
         });
 
-        btnEditar.setOnAction(e -> abrirEdicao(p));
-
         btnRemover.setOnAction(e -> {
             Alert confirm = new Alert(Alert.AlertType.CONFIRMATION, "Cancelar pedido de " + p.getClienteNome() + "?");
+            prepararDialogo(confirm, "Cancelar Pedido");
             confirm.showAndWait().ifPresent(r -> {
                 if (r == ButtonType.OK) {
                     pedidoController.removerPedido(p.getId());
@@ -481,30 +553,7 @@ public class PedidosView {
             });
         });
 
-        HBox linhaNome = new HBox(8, lblNome, iconeSinalDtf);
-        linhaNome.setAlignment(Pos.CENTER_LEFT);
-
-        VBox colunaEsquerda = new VBox(10, linhaNome, lblTipo, lblTelefone, lblEntrega, infoValor, lblPagamento, lblNF, lblCupomFiscal, lblAtendente);
-        colunaEsquerda.setPrefWidth(140);
-        colunaEsquerda.setMinWidth(0);
-        HBox.setHgrow(colunaEsquerda, Priority.ALWAYS);
-
-        Label lblTituloAnotacao = new Label("📝 Anotações");
-        lblTituloAnotacao.setAlignment(Pos.CENTER);
-        lblTituloAnotacao.setMinWidth(140);
-        lblTituloAnotacao.setStyle(
-                "-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: #2c3e50; " +
-                        "-fx-background-color: #d5dbdb; -fx-background-radius: 6; -fx-padding: 4 12 4 12;"
-        );
-        lblAnotacao.setMaxWidth(200);
-
-        VBox colunaMeio = new VBox(6, lblTituloAnotacao, lblAnotacao);
-        colunaMeio.setAlignment(Pos.TOP_CENTER);
-        colunaMeio.setPrefWidth(240);
-        colunaMeio.setMinWidth(0);
-        HBox.setHgrow(colunaMeio, Priority.ALWAYS);
-
-        VBox colunaDireita = new VBox(16, btnConcluir, btnEditar, btnRemover, btnImprimir, btnCupomFiscal, btnWhatsApp);
+        VBox colunaDireita = new VBox(16, btnConcluir, btnRemover, btnImprimir, btnGerarNotinha, linhaMarcadores);
         colunaDireita.setAlignment(Pos.TOP_CENTER);
         colunaDireita.setPrefWidth(160);
         colunaDireita.setMinWidth(0);
@@ -520,131 +569,305 @@ public class PedidosView {
         return card;
     }
 
-    private void abrirEdicao(Pedido p) {
-        Dialog<Pedido> dialog = new Dialog<>();
-        dialog.setTitle("Editar Pedido");
+    /** Campo "O que falta?" dos pedidos fora do prazo: editável no próprio card, salva ao sair do campo. */
+    private List<Node> criarCampoOQueFalta(Pedido p) {
+        Label titulo = criarTituloSecao("❓ O que falta?", "#2c3e50", "white");
 
-        TextField tfNome = new TextField(p.getClienteNome());
-        TextField tfTelefone = new TextField(p.getClienteTelefone());
-        TextArea taAnotacao = new TextArea(p.getAnotacao());
-        taAnotacao.setPrefRowCount(3);
-        DatePicker dpEntrega = new DatePicker(p.getDataEntrega());
+        TextArea taFalta = new TextArea(nvl(p.getOQueFalta()));
+        taFalta.setPromptText("Clique para escrever o que falta...");
+        taFalta.setWrapText(true);
+        taFalta.setPrefRowCount(3);
+        taFalta.setMaxWidth(220);
+        taFalta.setStyle("-fx-font-size: 13px; -fx-control-inner-background: #fdf2e9;");
+        taFalta.getProperties().put(EDICAO_NO_CARD, Boolean.TRUE);
 
-        ComboBox<TipoPersonalizacao> cbTipo = new ComboBox<>();
-        cbTipo.getItems().addAll(TipoPersonalizacao.values());
-        cbTipo.setValue(p.getTipoPersonalizacao());
+        Label lblSalvo = new Label("✔ salvo");
+        lblSalvo.setStyle("-fx-font-size: 11px; -fx-text-fill: #27ae60; -fx-font-weight: bold;");
+        lblSalvo.setVisible(false);
 
-        ComboBox<StatusPagamento> cbPagamento = new ComboBox<>();
-        cbPagamento.getItems().addAll(StatusPagamento.values());
-        cbPagamento.setValue(p.getStatusPagamento());
-        cbPagamento.setDisable(p.isValorACombinar());
-
-        TextField tfValor = new TextField(p.getValor() != null ? p.getValor().toString() : "");
-
-        ToggleButton tbACombinarEdicao = new ToggleButton("A combinar");
-        tbACombinarEdicao.setSelected(p.isValorACombinar());
-        tfValor.setDisable(p.isValorACombinar());
-        tbACombinarEdicao.setStyle(p.isValorACombinar()
-                ? "-fx-font-size: 12px; -fx-background-radius: 6; -fx-background-color: #8e44ad; -fx-text-fill: white;"
-                : "-fx-font-size: 12px; -fx-background-radius: 6; -fx-background-color: #ecf0f1; -fx-text-fill: #2c3e50;"
-        );
-
-        tbACombinarEdicao.selectedProperty().addListener((obs, oldVal, novoValor) -> {
-            tfValor.setDisable(novoValor);
-            if (novoValor) tfValor.clear();
-            tbACombinarEdicao.setStyle(novoValor
-                    ? "-fx-font-size: 12px; -fx-background-radius: 6; -fx-background-color: #8e44ad; -fx-text-fill: white;"
-                    : "-fx-font-size: 12px; -fx-background-radius: 6; -fx-background-color: #ecf0f1; -fx-text-fill: #2c3e50;"
-            );
-            if (novoValor) cbPagamento.setValue(StatusPagamento.PAGAR_NA_RETIRADA);
-            cbPagamento.setDisable(novoValor);
-        });
-
-        TextField tfResta = new TextField(p.getResta() != null ? p.getResta().toString() : "");
-        tfResta.setVisible(p.getStatusPagamento() == StatusPagamento.PARCIAL);
-        tfResta.setManaged(p.getStatusPagamento() == StatusPagamento.PARCIAL);
-        Label lblResta = new Label("Resta (R$)");
-        lblResta.setVisible(p.getStatusPagamento() == StatusPagamento.PARCIAL);
-        lblResta.setManaged(p.getStatusPagamento() == StatusPagamento.PARCIAL);
-
-        cbPagamento.setOnAction(e -> {
-            boolean isParcial = cbPagamento.getValue() == StatusPagamento.PARCIAL;
-            tfResta.setVisible(isParcial);
-            tfResta.setManaged(isParcial);
-            lblResta.setVisible(isParcial);
-            lblResta.setManaged(isParcial);
-        });
-
-        GridPane grid = new GridPane();
-        grid.setHgap(10);
-        grid.setVgap(10);
-        grid.setPadding(new Insets(20));
-
-        grid.add(new Label("Cliente:"), 0, 0); grid.add(tfNome, 1, 0);
-        grid.add(new Label("Telefone:"), 0, 1); grid.add(tfTelefone, 1, 1);
-        grid.add(new Label("Anotação:"), 0, 2); grid.add(taAnotacao, 1, 2);
-        grid.add(new Label("Tipo:"), 0, 3); grid.add(cbTipo, 1, 3);
-        grid.add(new Label("Entrega:"), 0, 4); grid.add(dpEntrega, 1, 4);
-        grid.add(new Label("Valor:"), 0, 5);
-        HBox linhaValorEdicao = new HBox(6, tfValor, tbACombinarEdicao);
-        grid.add(linhaValorEdicao, 1, 5);
-        grid.add(new Label("Pagamento:"), 0, 6); grid.add(cbPagamento, 1, 6);
-        grid.add(lblResta, 0, 7); grid.add(tfResta, 1, 7);
-
-        ComboBox<String> cbNF = new ComboBox<>();
-        cbNF.getItems().addAll("Não precisa de NF", "Precisa de NF");
-        cbNF.setValue(p.isPrecisaNf() ? "Precisa de NF" : "Não precisa de NF");
-        grid.add(new Label("🧾 Nota Fiscal:"), 0, 8); grid.add(cbNF, 1, 8);
-
-        ComboBox<String> cbCupomFiscal = new ComboBox<>();
-        cbCupomFiscal.getItems().addAll("Não precisa de cupom fiscal", "Precisa de cupom fiscal");
-        cbCupomFiscal.setValue(p.isPrecisaCupomFiscal() ? "Precisa de cupom fiscal" : "Não precisa de cupom fiscal");
-        grid.add(new Label("🧾 Cupom Fiscal:"), 0, 9); grid.add(cbCupomFiscal, 1, 9);
-
-        ComboBox<String> cbAtendenteEdicao = new ComboBox<>();
-        cbAtendenteEdicao.getItems().addAll("Kennia", "Pedro", "Bia", "Marco");
-        cbAtendenteEdicao.setValue(p.getAtendente());
-        grid.add(new Label("👩‍💼 Atendente:"), 0, 10); grid.add(cbAtendenteEdicao, 1, 10);
-
-        dialog.getDialogPane().setContent(grid);
-        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
-
-        dialog.setResultConverter(btn -> {
-            if (btn == ButtonType.OK) {
-                p.setClienteNome(tfNome.getText());
-                p.setClienteTelefone(tfTelefone.getText());
-                p.setAnotacao(taAnotacao.getText());
-                p.setTipoPersonalizacao(cbTipo.getValue());
-                p.setDataEntrega(dpEntrega.getValue());
-                p.setStatusPagamento(cbPagamento.getValue());
-                p.setValorACombinar(tbACombinarEdicao.isSelected());
-                if (!tbACombinarEdicao.isSelected()) {
-                    try { p.setValor(new java.math.BigDecimal(tfValor.getText())); } catch (Exception ex) {}
-                } else {
-                    p.setValor(null);
-                }
-                if (cbPagamento.getValue() == StatusPagamento.PARCIAL) {
-                    try {
-                        if (!tfResta.getText().isBlank())
-                            p.setResta(new java.math.BigDecimal(tfResta.getText()));
-                        else
-                            p.setResta(null);
-                    } catch (Exception ex) {}
-                } else {
-                    p.setResta(null);
-                }
-                p.setPrecisaNf(cbNF.getValue().equals("Precisa de NF"));
-                p.setPrecisaCupomFiscal(cbCupomFiscal.getValue().equals("Precisa de cupom fiscal"));
-                p.setAtendente(cbAtendenteEdicao.getValue());
-                return p;
+        taFalta.focusedProperty().addListener((obs, tinhaFoco, temFoco) -> {
+            if (temFoco) return;
+            String novo = taFalta.getText() == null ? "" : taFalta.getText().trim();
+            if (novo.equals(nvl(p.getOQueFalta()).trim())) return;
+            pedidoController.alterarOQueFalta(p, novo);
+            if (nvl(p.getOQueFalta()).trim().equals(novo)) {
+                lblSalvo.setText("✔ salvo");
+                lblSalvo.setStyle("-fx-font-size: 11px; -fx-text-fill: #27ae60; -fx-font-weight: bold;");
+            } else {
+                lblSalvo.setText("⚠ não foi possível salvar");
+                lblSalvo.setStyle("-fx-font-size: 11px; -fx-text-fill: #e74c3c; -fx-font-weight: bold;");
             }
-            return null;
+            lblSalvo.setOpacity(1);
+            lblSalvo.setVisible(true);
+            FadeTransition fade = new FadeTransition(Duration.millis(1200), lblSalvo);
+            fade.setDelay(Duration.millis(1500));
+            fade.setToValue(0);
+            fade.play();
         });
 
-        dialog.showAndWait().ifPresent(pedidoAtualizado -> {
-            pedidoController.editarPedido(pedidoAtualizado);
+        VBox.setMargin(titulo, new Insets(8, 0, 0, 0));
+        return List.of(titulo, taFalta, lblSalvo);
+    }
+
+    private Label criarTituloSecao(String texto, String fundo, String corTexto) {
+        Label lbl = new Label(texto);
+        lbl.setAlignment(Pos.CENTER);
+        lbl.setMinWidth(140);
+        lbl.setStyle(
+                "-fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: " + corTexto + "; " +
+                        "-fx-background-color: " + fundo + "; -fx-background-radius: 6; -fx-padding: 4 12 4 12;"
+        );
+        return lbl;
+    }
+
+    /** Botão que fica marcado/desmarcado (Notinha, NF) ao lado do WhatsApp. */
+    private ToggleButton criarMarcador(String texto, String cor, boolean selecionado, String dica) {
+        ToggleButton tb = new ToggleButton();
+        tb.setSelected(selecionado);
+        tb.setPrefHeight(32);
+        tb.setMinWidth(Region.USE_PREF_SIZE);
+        Tooltip.install(tb, new Tooltip(dica));
+        Runnable estilizar = () -> {
+            tb.setText((tb.isSelected() ? "✓ " : "") + texto);
+            tb.setStyle(tb.isSelected()
+                    ? "-fx-background-color: " + cor + "; -fx-text-fill: white; -fx-font-weight: bold; " +
+                    "-fx-font-size: 12px; -fx-background-radius: 16; -fx-padding: 4 10 4 10; -fx-cursor: hand;"
+                    : "-fx-background-color: white; -fx-text-fill: #95a5a6; -fx-font-size: 12px; " +
+                    "-fx-border-color: #bdc3c7; -fx-border-radius: 16; -fx-background-radius: 16; " +
+                    "-fx-padding: 4 10 4 10; -fx-cursor: hand;");
+        };
+        tb.selectedProperty().addListener((obs, antes, agora) -> estilizar.run());
+        estilizar.run();
+        return tb;
+    }
+
+    // ------------------------------------------------------------
+    // Edição clicando nas informações do card
+    // ------------------------------------------------------------
+
+    private void tornarEditavel(Label lbl, String dica, Runnable acao) {
+        String estiloBase = lbl.getStyle();
+        lbl.setCursor(Cursor.HAND);
+        Tooltip.install(lbl, new Tooltip(dica));
+        lbl.setOnMouseEntered(e -> lbl.setStyle(estiloBase +
+                " -fx-background-color: #d6eaf8; -fx-background-radius: 4; -fx-underline: true;"));
+        lbl.setOnMouseExited(e -> lbl.setStyle(estiloBase));
+        lbl.setOnMouseClicked(e -> {
+            if (e.getButton() == MouseButton.PRIMARY) acao.run();
+        });
+    }
+
+    private void editarNome(Pedido p) {
+        pedirTexto("Cliente", "Nome do cliente:", p.getClienteNome(), false, false).ifPresent(novo -> {
+            String erro = pedidoController.alterarCliente(p, novo);
+            if (erro != null) mostrarAlerta(erro);
             carregarPedidos();
         });
+    }
+
+    private void editarTelefone(Pedido p) {
+        pedirTexto("Telefone", "Telefone do cliente:", p.getClienteTelefone(), false, true).ifPresent(novo -> {
+            pedidoController.alterarTelefone(p, novo);
+            carregarPedidos();
+        });
+    }
+
+    private void editarAnotacao(Pedido p) {
+        pedirTexto("Anotações", "Anotações do pedido:", p.getAnotacao(), true, false).ifPresent(novo -> {
+            pedidoController.alterarAnotacao(p, novo);
+            carregarPedidos();
+        });
+    }
+
+    private void editarTipo(Pedido p) {
+        escolherOpcao("Personalização", "Alterar a personalização para:",
+                Arrays.asList(TipoPersonalizacao.values()), p.getTipoPersonalizacao(), Enum::name)
+                .ifPresent(novo -> {
+                    pedidoController.alterarTipo(p, novo);
+                    carregarPedidos();
+                });
+    }
+
+    private void editarAtendente(Pedido p) {
+        escolherOpcao("Atendente", "Alterar a atendente para:",
+                AtendimentoView.ATENDENTES, p.getAtendente(), Function.identity())
+                .ifPresent(novo -> {
+                    pedidoController.alterarAtendente(p, novo);
+                    carregarPedidos();
+                });
+    }
+
+    private void editarEntrega(Pedido p) {
+        Dialog<LocalDate> dialog = new Dialog<>();
+        prepararDialogo(dialog, "Data de Entrega");
+        dialog.setHeaderText("Nova data de entrega:");
+        DatePicker dp = new DatePicker(p.getDataEntrega());
+        dp.setStyle("-fx-font-size: 14px;");
+        dialog.getDialogPane().setContent(dp);
+        ButtonType salvar = new ButtonType("Salvar", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(salvar, ButtonType.CANCEL);
+        dialog.setResultConverter(bt -> bt == salvar ? dp.getValue() : null);
+        dialog.showAndWait().ifPresent(data -> {
+            String erro = pedidoController.alterarEntrega(p, data);
+            if (erro != null) mostrarAlerta(erro);
+            carregarPedidos();
+        });
+    }
+
+    private void editarValor(Pedido p) {
+        Dialog<ButtonType> dialog = new Dialog<>();
+        prepararDialogo(dialog, "Valor");
+        dialog.setHeaderText("Valor do pedido (R$):");
+
+        TextField tfValor = new TextField(p.getValor() != null ? p.getValor().toPlainString() : "");
+        tfValor.setPromptText("Ex: 65.00");
+        tfValor.setPrefWidth(160);
+
+        ToggleButton tbACombinar = new ToggleButton("A combinar");
+        String estiloDesmarcado = "-fx-font-size: 12px; -fx-background-radius: 6; -fx-background-color: #ecf0f1; -fx-text-fill: #2c3e50;";
+        String estiloMarcado = "-fx-font-size: 12px; -fx-background-radius: 6; -fx-background-color: #8e44ad; -fx-text-fill: white;";
+        tbACombinar.selectedProperty().addListener((obs, antes, marcado) -> {
+            tfValor.setDisable(marcado);
+            tbACombinar.setStyle(marcado ? estiloMarcado : estiloDesmarcado);
+        });
+        tbACombinar.setSelected(p.isValorACombinar());
+        tbACombinar.setStyle(p.isValorACombinar() ? estiloMarcado : estiloDesmarcado);
+        tfValor.setDisable(p.isValorACombinar());
+
+        Label aviso = new Label("\"A combinar\" muda o pagamento para PAGAR_NA_RETIRADA.");
+        aviso.setStyle("-fx-font-size: 11px; -fx-text-fill: #7f8c8d;");
+
+        VBox box = new VBox(8, new HBox(8, tfValor, tbACombinar), aviso);
+        dialog.getDialogPane().setContent(box);
+        ButtonType salvar = new ButtonType("Salvar", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(salvar, ButtonType.CANCEL);
+        Platform.runLater(tfValor::requestFocus);
+
+        if (dialog.showAndWait().orElse(ButtonType.CANCEL) != salvar) return;
+        String erro = pedidoController.alterarValor(p, tfValor.getText(), tbACombinar.isSelected());
+        if (erro != null) mostrarAlerta(erro);
+        carregarPedidos();
+    }
+
+    private void editarResta(Pedido p) {
+        String atual = p.getResta() != null ? p.getResta().toPlainString() : "";
+        pedirTexto("Resta", "Quanto falta pagar (R$)?", atual, false, false).ifPresent(novo -> {
+            String erro = pedidoController.alterarPagamento(p, StatusPagamento.PARCIAL, novo);
+            if (erro != null) mostrarAlerta(erro);
+            carregarPedidos();
+        });
+    }
+
+    private void editarPagamento(Pedido p) {
+        if (p.isValorACombinar()) {
+            mostrarAlerta("ℹ Este pedido está com valor a combinar, então o pagamento fica PAGAR_NA_RETIRADA.\n" +
+                    "Clique no valor para informá-lo e depois altere o pagamento.");
+            return;
+        }
+        Optional<StatusPagamento> escolha = escolherOpcao("Pagamento", "Alterar o pagamento para:",
+                Arrays.asList(StatusPagamento.values()), p.getStatusPagamento(), Enum::name);
+        if (escolha.isEmpty()) return;
+
+        String textoResta = null;
+        if (escolha.get() == StatusPagamento.PARCIAL) {
+            String atual = p.getResta() != null ? p.getResta().toPlainString() : "";
+            Optional<String> resta = pedirTexto("Resta", "Quanto falta pagar (R$)?", atual, false, false);
+            if (resta.isEmpty()) return;
+            textoResta = resta.get();
+        }
+        String erro = pedidoController.alterarPagamento(p, escolha.get(), textoResta);
+        if (erro != null) mostrarAlerta(erro);
+        carregarPedidos();
+    }
+
+    /**
+     * Mostra as opções diferentes da atual como botões, mais um "Manter ..." que não altera nada.
+     * Retorna vazio se o usuário mantiver ou fechar a janela.
+     */
+    private <T> Optional<T> escolherOpcao(String titulo, String pergunta, List<T> opcoes, T atual,
+                                          Function<T, String> rotulo) {
+        Dialog<T> dialog = new Dialog<>();
+        prepararDialogo(dialog, titulo);
+        dialog.setHeaderText(pergunta);
+
+        VBox box = new VBox(8);
+        box.setPadding(new Insets(10, 10, 0, 10));
+        box.setMinWidth(300);
+
+        String estiloOpcao = "-fx-background-color: #2980b9; -fx-text-fill: white; -fx-font-size: 14px; " +
+                "-fx-font-weight: bold; -fx-background-radius: 6; -fx-padding: 10; -fx-cursor: hand;";
+        for (T opcao : opcoes) {
+            if (Objects.equals(opcao, atual)) continue;
+            Button b = new Button(rotulo.apply(opcao));
+            b.setMaxWidth(Double.MAX_VALUE);
+            b.setStyle(estiloOpcao);
+            b.setOnAction(e -> dialog.setResult(opcao));
+            box.getChildren().add(b);
+        }
+
+        Button manter = new Button(atual != null ? "Manter " + rotulo.apply(atual) : "Cancelar");
+        manter.setMaxWidth(Double.MAX_VALUE);
+        manter.setStyle("-fx-background-color: #ecf0f1; -fx-text-fill: #2c3e50; -fx-font-size: 14px; " +
+                "-fx-background-radius: 6; -fx-padding: 10; -fx-cursor: hand;");
+        manter.setOnAction(e -> dialog.close());
+        box.getChildren().add(manter);
+
+        dialog.getDialogPane().setContent(box);
+        // Botão oculto: permite fechar a janela pelo X / Esc.
+        dialog.getDialogPane().getButtonTypes().add(ButtonType.CANCEL);
+        Node cancelar = dialog.getDialogPane().lookupButton(ButtonType.CANCEL);
+        cancelar.setVisible(false);
+        cancelar.setManaged(false);
+        dialog.setResultConverter(bt -> null);
+
+        return dialog.showAndWait();
+    }
+
+    private Optional<String> pedirTexto(String titulo, String pergunta, String atual,
+                                        boolean multilinha, boolean mascaraTelefone) {
+        Dialog<String> dialog = new Dialog<>();
+        prepararDialogo(dialog, titulo);
+        dialog.setHeaderText(pergunta);
+
+        TextInputControl campo;
+        if (multilinha) {
+            TextArea ta = new TextArea(nvl(atual));
+            ta.setWrapText(true);
+            ta.setPrefRowCount(5);
+            ta.setPrefWidth(400);
+            campo = ta;
+        } else {
+            TextField tf = new TextField(nvl(atual));
+            tf.setPrefWidth(300);
+            campo = tf;
+        }
+        campo.setStyle("-fx-font-size: 14px;");
+        if (mascaraTelefone) {
+            campo.textProperty().addListener((obs, antes, agora) -> {
+                String formatado = Texto.formatarTelefone(agora);
+                if (!formatado.equals(agora)) {
+                    campo.setText(formatado);
+                    campo.positionCaret(formatado.length());
+                }
+            });
+        }
+
+        dialog.getDialogPane().setContent(campo);
+        ButtonType salvar = new ButtonType("Salvar", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(salvar, ButtonType.CANCEL);
+        dialog.setResultConverter(bt -> bt == salvar ? campo.getText() : null);
+        Platform.runLater(() -> {
+            campo.requestFocus();
+            campo.end();
+        });
+        return dialog.showAndWait();
+    }
+
+    private void prepararDialogo(Dialog<?> dialog, String titulo) {
+        dialog.setTitle(titulo);
+        if (root.getScene() != null && root.getScene().getWindow() != null) {
+            dialog.initOwner(root.getScene().getWindow());
+        }
     }
 
     // ============================================================
@@ -665,7 +888,7 @@ public class PedidosView {
         cabecalho.setAlignment(Pos.CENTER_LEFT);
 
         Button btnFiltroTodosDemanda = new Button("Todos");
-        btnFiltroTodosDemanda.setStyle(estiloChip(false));
+        btnFiltroTodosDemanda.setStyle(estiloChip(true));
 
         ToggleButton chipMarco = criarChipFiltro("MARCO");
         ToggleButton chipSimone = criarChipFiltro("SIMONE");
@@ -709,7 +932,7 @@ public class PedidosView {
                         "-fx-border-color: #dcdde1; -fx-border-radius: 6;"
         );
         tfPesquisaDemanda.textProperty().addListener((obs, oldVal, newVal) -> {
-            textoPesquisaDemanda = newVal.toLowerCase().trim();
+            textoPesquisaDemanda = Texto.normalizar(newVal);
             carregarDemandas();
         });
 
@@ -760,10 +983,12 @@ public class PedidosView {
                 .filter(d -> filtrosDemandaSelecionados.isEmpty() || filtrosDemandaSelecionados.contains(d.getDestinatario()))
                 .filter(d -> {
                     if (textoPesquisaDemanda.isBlank()) return true;
-                    String nome = d.getPedidoClienteNome() != null ? d.getPedidoClienteNome().toLowerCase() : "";
-                    String codigo = extrairCodigo(d.getPedidoClienteTelefone()).toLowerCase();
-                    String data = d.getPedidoDataEntrega() != null ? d.getPedidoDataEntrega().format(fmt).toLowerCase() : "";
-                    return nome.contains(textoPesquisaDemanda) || codigo.contains(textoPesquisaDemanda) || data.contains(textoPesquisaDemanda);
+                    String nome = Texto.normalizar(d.getPedidoClienteNome());
+                    String codigo = extrairCodigo(d.getPedidoClienteTelefone());
+                    String data = d.getPedidoDataEntrega() != null ? d.getPedidoDataEntrega().format(fmt) : "";
+                    String texto = Texto.normalizar(d.getTexto());
+                    return nome.contains(textoPesquisaDemanda) || codigo.contains(textoPesquisaDemanda)
+                            || data.contains(textoPesquisaDemanda) || texto.contains(textoPesquisaDemanda);
                 })
                 .toList();
 
@@ -801,7 +1026,7 @@ public class PedidosView {
         HBox barra = new HBox();
         barra.setPrefHeight(6);
         barra.setMaxWidth(Double.MAX_VALUE);
-        barra.setStyle("-fx-background-color: " + getCorPrazo(d.getPedidoDataEntrega()) + "; -fx-background-radius: 4;");
+        barra.setStyle("-fx-background-color: " + FaixaPrazo.de(d.getPedidoDataEntrega()).cor + "; -fx-background-radius: 4;");
 
         String codigo = extrairCodigo(d.getPedidoClienteTelefone());
         Label lblNome = new Label(d.getPedidoClienteNome() + (codigo.isEmpty() ? "" : " " + codigo));
@@ -813,6 +1038,13 @@ public class PedidosView {
                 "-fx-background-color: #ecf0f1; -fx-padding: 2 8 2 8; " +
                         "-fx-background-radius: 10; -fx-font-size: 12px; -fx-text-fill: #7f8c8d;"
         );
+        tornarEditavel(lblDestinatario, "Clique para alterar o destinatário", () ->
+                escolherOpcao("Destinatário", "Enviar a demanda para:", List.of("MARCO", "SIMONE"),
+                        d.getDestinatario(), Function.identity())
+                        .ifPresent(novo -> {
+                            demandaController.editarDemanda(d, d.getTexto(), novo);
+                            carregarDemandas();
+                        }));
 
         HBox cabecalho = new HBox(10, lblNome, lblDestinatario);
         cabecalho.setAlignment(Pos.CENTER_LEFT);
@@ -820,18 +1052,24 @@ public class PedidosView {
         Label lblTexto = new Label(d.getTexto());
         lblTexto.setStyle("-fx-font-size: 13px; -fx-text-fill: #555;");
         lblTexto.setWrapText(true);
+        tornarEditavel(lblTexto, "Clique para editar a demanda", () ->
+                pedirTexto("Demanda", "Texto da demanda:", d.getTexto(), true, false).ifPresent(novo -> {
+                    if (novo.isBlank()) {
+                        mostrarAlerta("⚠ A demanda não pode ficar vazia.");
+                        return;
+                    }
+                    demandaController.editarDemanda(d, novo, d.getDestinatario());
+                    carregarDemandas();
+                }));
 
         HBox acoes = new HBox(8);
         acoes.setAlignment(Pos.CENTER_RIGHT);
-
-        Button btnEditar = new Button("✏ Editar");
-        btnEditar.setStyle("-fx-background-color: #3498db; -fx-text-fill: white; -fx-background-radius: 5; -fx-font-size: 12px;");
-        btnEditar.setOnAction(e -> abrirEdicaoDemanda(d));
 
         Button btnRemover = new Button("🗑 Cancelar");
         btnRemover.setStyle("-fx-background-color: #e74c3c; -fx-text-fill: white; -fx-background-radius: 5; -fx-font-size: 13px;");
         btnRemover.setOnAction(e -> {
             Alert confirm = new Alert(Alert.AlertType.CONFIRMATION, "Cancelar esta demanda?");
+            prepararDialogo(confirm, "Cancelar Demanda");
             confirm.showAndWait().ifPresent(r -> {
                 if (r == ButtonType.OK) {
                     demandaController.removerDemanda(d.getId());
@@ -840,44 +1078,15 @@ public class PedidosView {
             });
         });
 
-        acoes.getChildren().addAll(btnEditar, btnRemover);
+        acoes.getChildren().add(btnRemover);
 
         card.getChildren().addAll(barra, cabecalho, lblTexto, acoes);
         return card;
     }
 
-    private void abrirEdicaoDemanda(DemandaPedido d) {
-        Dialog<ButtonType> dialog = new Dialog<>();
-        dialog.setTitle("Editar Demanda");
-
-        TextArea taTexto = new TextArea(d.getTexto());
-        taTexto.setPrefRowCount(4);
-
-        ComboBox<String> cbDestinatario = new ComboBox<>();
-        cbDestinatario.getItems().addAll("MARCO", "SIMONE");
-        cbDestinatario.setValue(d.getDestinatario());
-
-        GridPane grid = new GridPane();
-        grid.setHgap(10);
-        grid.setVgap(10);
-        grid.setPadding(new Insets(20));
-        grid.add(new Label("Texto:"), 0, 0); grid.add(taTexto, 1, 0);
-        grid.add(new Label("Destinatário:"), 0, 1); grid.add(cbDestinatario, 1, 1);
-
-        dialog.getDialogPane().setContent(grid);
-        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
-
-        dialog.showAndWait().ifPresent(btn -> {
-            if (btn == ButtonType.OK) {
-                demandaController.editarDemanda(d, taTexto.getText(), cbDestinatario.getValue());
-                carregarDemandas();
-            }
-        });
-    }
-
     private void abrirBuscaPedidoParaDemanda() {
         Dialog<Void> dialog = new Dialog<>();
-        dialog.setTitle("Nova Demanda");
+        prepararDialogo(dialog, "Nova Demanda");
         dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
 
         VBox box = new VBox(10);
@@ -918,7 +1127,7 @@ public class PedidosView {
                 );
                 btnPedido.setOnAction(e -> {
                     dialog.close();
-                    javafx.application.Platform.runLater(() -> abrirFormularioNovaDemanda(p));
+                    Platform.runLater(() -> abrirFormularioNovaDemanda(p));
                 });
                 resultados.getChildren().add(btnPedido);
             }
@@ -934,7 +1143,7 @@ public class PedidosView {
 
     private void abrirFormularioNovaDemanda(Pedido p) {
         Dialog<ButtonType> dialog = new Dialog<>();
-        dialog.setTitle("Nova Demanda para " + p.getClienteNome());
+        prepararDialogo(dialog, "Nova Demanda para " + p.getClienteNome());
 
         TextArea taTexto = new TextArea();
         taTexto.setPromptText("Escreva a demanda...");
@@ -970,19 +1179,19 @@ public class PedidosView {
     // AUXILIARES
     // ============================================================
 
+    private static String nvl(String s) {
+        return s == null ? "" : s;
+    }
+
+    private static String moeda(BigDecimal valor) {
+        return "R$ " + valor.setScale(2, RoundingMode.HALF_UP);
+    }
+
     private String extrairCodigo(String telefone) {
         if (telefone == null || telefone.isBlank()) return "";
         String numeros = telefone.replaceAll("[^0-9]", "");
         if (numeros.length() < 4) return "";
         return numeros.substring(numeros.length() - 4);
-    }
-
-    private String getCorPrazo(LocalDate dataEntrega) {
-        LocalDate hoje = LocalDate.now();
-        if (dataEntrega.isBefore(hoje)) return "#000000";
-        if (dataEntrega.isEqual(hoje)) return "#e74c3c";
-        if (dataEntrega.isEqual(hoje.plusDays(1)) || dataEntrega.isEqual(hoje.plusDays(2))) return "#f39c12";
-        return "#27ae60";
     }
 
     private ToggleButton criarChipFiltro(String texto) {
@@ -1029,7 +1238,7 @@ public class PedidosView {
         String codigo = extrairCodigo(p.getClienteTelefone());
         String nomeCompleto = p.getClienteNome() + (codigo.isEmpty() ? "" : " " + codigo);
 
-        java.util.List<String> linhas = new java.util.ArrayList<>();
+        List<String> linhas = new ArrayList<>();
         linhas.add("INVENTY STAMP");
         linhas.add("--------------");
         linhas.add("Cliente: " + nomeCompleto);
@@ -1042,12 +1251,12 @@ public class PedidosView {
             linhas.add("Atendente: " + p.getAtendente());
         if (p.isPrecisaNf())
             linhas.add("Precisa de NF");
-        if (p.isPrecisaCupomFiscal())
-            linhas.add("Precisa de Cupom Fiscal");
+        if (p.isPrecisaNotinha())
+            linhas.add("Precisa de Notinha");
         if (p.getValor() != null)
-            linhas.add("Valor: R$ " + p.getValor().setScale(2, java.math.RoundingMode.HALF_UP));
+            linhas.add("Valor: " + moeda(p.getValor()));
         if (p.getResta() != null && p.getStatusPagamento() == StatusPagamento.PARCIAL)
-            linhas.add("Resta: R$ " + p.getResta().setScale(2, java.math.RoundingMode.HALF_UP));
+            linhas.add("Resta: " + moeda(p.getResta()));
         linhas.add("--------------");
         if (p.getAnotacao() != null && !p.getAnotacao().isBlank()) {
             linhas.add("Obs:");
@@ -1138,10 +1347,11 @@ public class PedidosView {
     }
 
     private void mostrarAlerta(String mensagem) {
-        Alert.AlertType tipo = mensagem.startsWith("✅")
+        Alert.AlertType tipo = mensagem.startsWith("✅") || mensagem.startsWith("ℹ")
                 ? Alert.AlertType.INFORMATION
                 : Alert.AlertType.ERROR;
         Alert alert = new Alert(tipo, mensagem);
+        prepararDialogo(alert, "Inventy Stamp");
         alert.showAndWait();
     }
 
@@ -1151,24 +1361,22 @@ public class PedidosView {
             return;
         }
         try {
-            String numeros = p.getClienteTelefone().replaceAll("[^0-9]", "");
-            String numeroComDDI = numeros.startsWith("55") ? numeros : "55" + numeros;
-            String url = "whatsapp://send?phone=" + numeroComDDI;
-            Runtime.getRuntime().exec(new String[]{"cmd", "/c", "start", url});
+            Sistema.abrirWhatsApp(p.getClienteTelefone());
         } catch (Exception e) {
             e.printStackTrace();
+            mostrarAlerta("Não foi possível abrir o WhatsApp: " + e.getMessage());
         }
     }
 
-    private void gerarECopiarCupomFiscal(Pedido p) {
+    private void gerarECopiarNotinha(Pedido p) {
         if (p.isValorACombinar() || p.getValor() == null || p.getValor().compareTo(BigDecimal.ZERO) == 0) {
-            mostrarAlerta("⚠ Não é possível gerar o Cupom Fiscal sem um valor informado.");
+            mostrarAlerta("⚠ Não é possível gerar a Notinha sem um valor informado.");
             return;
         }
 
         String codigo = extrairCodigo(p.getClienteTelefone());
 
-        java.util.List<String> linhas = new java.util.ArrayList<>();
+        List<String> linhas = new ArrayList<>();
         linhas.add("INVENTY STAMP");
         linhas.add("");
         if (!codigo.isEmpty()) {
@@ -1180,9 +1388,9 @@ public class PedidosView {
         linhas.add("");
         linhas.add("Personalização: " + p.getTipoPersonalizacao().name());
         if (p.getValor() != null)
-            linhas.add("Valor: R$ " + p.getValor().setScale(2, java.math.RoundingMode.HALF_UP));
+            linhas.add("Valor: " + moeda(p.getValor()));
         if (p.getResta() != null && p.getStatusPagamento() == StatusPagamento.PARCIAL)
-            linhas.add("Resta: R$ " + p.getResta().setScale(2, java.math.RoundingMode.HALF_UP));
+            linhas.add("Resta: " + moeda(p.getResta()));
         linhas.add("Pagamento: " + p.getStatusPagamento().name());
         linhas.add("Confirmado em: " + p.getDataConfirmacao().format(fmt));
         linhas.add("Entrega: " + p.getDataEntrega().format(fmt));
@@ -1237,11 +1445,11 @@ public class PedidosView {
             };
             clipboard.setContents(transferableImage, null);
 
-            mostrarAlerta("✅ Cupom Fiscal copiado! Cole com Ctrl+V.");
+            mostrarAlerta("✅ Notinha copiada! Cole com Ctrl+V.");
 
         } catch (Exception e) {
             e.printStackTrace();
-            mostrarAlerta("Erro ao gerar Cupom Fiscal: " + e.getMessage());
+            mostrarAlerta("Erro ao gerar a Notinha: " + e.getMessage());
         }
     }
 

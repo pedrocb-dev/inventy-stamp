@@ -19,10 +19,11 @@ public class Pedido {
     private java.math.BigDecimal resta;
     private LocalDateTime criadoEm;
     private boolean precisaNf;
-    private boolean dtfMontado;
     private String atendente;
-    private boolean precisaCupomFiscal;
+    private boolean precisaNotinha;
     private boolean valorACombinar;
+    private String oQueFalta;
+    private LocalDateTime concluidoEm;
 
     public Pedido() {}
 
@@ -68,15 +69,18 @@ public class Pedido {
     public boolean isPrecisaNf() { return precisaNf; }
     public void setPrecisaNf(boolean precisaNf) { this.precisaNf = precisaNf; }
 
-    public boolean isDtfMontado() { return dtfMontado; }
-    public void setDtfMontado(boolean dtfMontado) { this.dtfMontado = dtfMontado; }
-
     public String getAtendente() { return atendente; }
     public void setAtendente(String atendente) { this.atendente = atendente; }
 
-    public boolean isPrecisaCupomFiscal() { return precisaCupomFiscal; }
-    public void setPrecisaCupomFiscal(boolean precisaCupomFiscal) { this.precisaCupomFiscal = precisaCupomFiscal; }
+    public boolean isPrecisaNotinha() { return precisaNotinha; }
+    public void setPrecisaNotinha(boolean precisaNotinha) { this.precisaNotinha = precisaNotinha; }
 
     public boolean isValorACombinar() { return valorACombinar; }
     public void setValorACombinar(boolean valorACombinar) { this.valorACombinar = valorACombinar; }
+
+    public String getOQueFalta() { return oQueFalta; }
+    public void setOQueFalta(String oQueFalta) { this.oQueFalta = oQueFalta; }
+
+    public LocalDateTime getConcluidoEm() { return concluidoEm; }
+    public void setConcluidoEm(LocalDateTime concluidoEm) { this.concluidoEm = concluidoEm; }
 }

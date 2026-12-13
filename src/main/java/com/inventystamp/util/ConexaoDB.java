@@ -4,25 +4,29 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 
+/**
+ * Abre conexões com o banco configurado no config.properties (db.url, db.usuario, db.senha).
+ * Se db.alternativo.url estiver preenchido e o banco principal não responder em
+ * db.timeout.segundos, conecta no alternativo.
+ */
 public class ConexaoDB {
 
-    private static final String URL_LOJA = "jdbc:mysql://192.168.15.13:3306/inventy_stamp?useSSL=false&serverTimezone=America/Sao_Paulo&allowPublicKeyRetrieval=true";
-    private static final String USUARIO_LOJA = "inventy";
-    private static final String SENHA_LOJA = "inventy1234";
-
-    private static final String URL_TESTE = "jdbc:mysql://localhost:3306/inventy_stamp_teste?useSSL=false&serverTimezone=America/Sao_Paulo&allowPublicKeyRetrieval=true";
-    private static final String USUARIO_TESTE = "root";
-    private static final String SENHA_TESTE = "root1234";
-
     public static Connection getConexao() throws SQLException {
+        String url = Config.valor("db.url");
+        if (url == null || url.isBlank()) {
+            throw new SQLException("db.url não configurado. Verifique o config.properties.");
+        }
+        String urlAlternativa = Config.valor("db.alternativo.url");
+        boolean temAlternativo = urlAlternativa != null && !urlAlternativa.isBlank();
+
+        DriverManager.setLoginTimeout(Config.inteiro("db.timeout.segundos", temAlternativo ? 2 : 5));
         try {
-            DriverManager.setLoginTimeout(2);
-            Connection conn = DriverManager.getConnection(URL_LOJA, USUARIO_LOJA, SENHA_LOJA);
-            System.out.println("Conectado ao banco da LOJA.");
-            return conn;
+            return DriverManager.getConnection(url, Config.valor("db.usuario", ""), Config.valor("db.senha", ""));
         } catch (SQLException e) {
-            System.out.println("Banco da loja não encontrado, conectando ao banco de TESTE local...");
-            return DriverManager.getConnection(URL_TESTE, USUARIO_TESTE, SENHA_TESTE);
+            if (!temAlternativo) throw e;
+            System.out.println("Banco principal não respondeu (" + e.getMessage() + "), usando o alternativo...");
+            return DriverManager.getConnection(urlAlternativa,
+                    Config.valor("db.alternativo.usuario", ""), Config.valor("db.alternativo.senha", ""));
         }
     }
 }

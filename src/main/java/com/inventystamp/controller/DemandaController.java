@@ -5,6 +5,7 @@ import com.inventystamp.dao.PedidoDAO;
 import com.inventystamp.model.DemandaPedido;
 import com.inventystamp.model.Pedido;
 import com.inventystamp.model.SituacaoPedido;
+import com.inventystamp.util.Texto;
 
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -41,12 +42,12 @@ public class DemandaController {
     }
 
     public List<Pedido> buscarPedidosParaVincular(String textoBusca, DateTimeFormatter fmt) {
-        String texto = textoBusca == null ? "" : textoBusca.toLowerCase().trim();
+        String texto = Texto.normalizar(textoBusca);
         return pedidoDAO.listarTodos().stream()
                 .filter(p -> p.getSituacao() != SituacaoPedido.PRONTO)
                 .filter(p -> {
                     if (texto.isBlank()) return true;
-                    String nome = p.getClienteNome() != null ? p.getClienteNome().toLowerCase() : "";
+                    String nome = Texto.normalizar(p.getClienteNome());
                     String telefone = p.getClienteTelefone() != null ? p.getClienteTelefone().replaceAll("[^0-9]", "") : "";
                     String codigo = telefone.length() >= 4 ? telefone.substring(telefone.length() - 4) : "";
                     String data = p.getDataEntrega() != null ? p.getDataEntrega().format(fmt).toLowerCase() : "";

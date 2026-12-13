@@ -1,15 +1,23 @@
 package com.inventystamp.controller;
 
 import com.inventystamp.dao.DemandaPedidoDAO;
+import com.inventystamp.dao.EstatisticaDAO;
 import com.inventystamp.dao.PedidoDAO;
 import com.inventystamp.model.*;
+import com.inventystamp.util.Texto;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 public class PedidoController {
 
     private final PedidoDAO pedidoDAO = new PedidoDAO();
     private final DemandaPedidoDAO demandaPedidoDAO = new DemandaPedidoDAO();
+    private final EstatisticaDAO estatisticaDAO = new EstatisticaDAO();
 
     public static class ResultadoSalvar {
         public final boolean sucesso;
@@ -23,10 +31,9 @@ public class PedidoController {
 
     public ResultadoSalvar salvarPedido(
             String nome, String telefone, String anotacao,
-            TipoPersonalizacao tipo, java.time.LocalDate dataConfirmacao, java.time.LocalDate dataEntrega,
+            TipoPersonalizacao tipo, LocalDate dataConfirmacao, LocalDate dataEntrega,
             StatusPagamento statusPagamento, String textoValor, boolean valorACombinar, String textoResta,
-            boolean precisaNf, boolean precisaCupomFiscal, String atendente,
-            String demandaTexto, String demandaDestinatario
+            String atendente, String demandaTexto, String demandaDestinatario
     ) {
         if (nome == null || nome.isBlank() || tipo == null || dataEntrega == null || statusPagamento == null) {
             return new ResultadoSalvar(false, "⚠ Preencha todos os campos obrigatórios (*).");
@@ -41,24 +48,20 @@ public class PedidoController {
         p.setDataEntrega(dataEntrega);
         p.setStatusPagamento(statusPagamento);
         p.setSituacao(SituacaoPedido.PREPARANDO);
-        p.setPrecisaNf(precisaNf);
-        p.setPrecisaCupomFiscal(precisaCupomFiscal);
         p.setAtendente(atendente);
         p.setValorACombinar(valorACombinar);
 
         if (!valorACombinar) {
             try {
-                if (textoValor != null && !textoValor.isBlank())
-                    p.setValor(new BigDecimal(textoValor.replace(",", ".")));
-            } catch (Exception ex) {
+                p.setValor(Texto.paraValor(textoValor));
+            } catch (NumberFormatException ex) {
                 return new ResultadoSalvar(false, "⚠ Valor inválido. Use o formato: 65.00");
             }
         }
 
         try {
-            if (statusPagamento == StatusPagamento.PARCIAL && textoResta != null && !textoResta.isBlank())
-                p.setResta(new BigDecimal(textoResta.replace(",", ".")));
-        } catch (Exception ex) {
+            if (statusPagamento == StatusPagamento.PARCIAL) p.setResta(Texto.paraValor(textoResta));
+        } catch (NumberFormatException ex) {
             return new ResultadoSalvar(false, "⚠ Valor de 'Resta' inválido. Use o formato: 32.50");
         }
 
@@ -82,25 +85,19 @@ public class PedidoController {
         return null;
     }
 
-    public String validarQuantidadePecas(int quantidadePecas) {
-        if (quantidadePecas < 1) {
-            return "⚠ A quantidade de peças deve ser pelo menos 1.";
-        }
-        return null;
-    }
-
-    public void concluirPedido(Pedido p, int quantidadePecas) {
+    public void concluirPedido(Pedido p) {
+        LocalDateTime agora = LocalDateTime.now();
+        Map<String, Object> campos = new LinkedHashMap<>();
+        campos.put("situacao", SituacaoPedido.PRONTO);
+        if (!pedidoDAO.atualizarCampos(p.getId(), campos)) return;
         p.setSituacao(SituacaoPedido.PRONTO);
-        pedidoDAO.atualizar(p);
-
-        com.inventystamp.dao.PecasPedidoDAO pecasDAO = new com.inventystamp.dao.PecasPedidoDAO();
-        pecasDAO.salvar(java.time.LocalDate.now().getYear(), java.time.LocalDate.now().getMonthValue(), quantidadePecas);
+        // Separado: se a coluna concluido_em ainda não existir, o pedido é concluído mesmo assim.
+        if (gravar(p, "concluido_em", agora)) p.setConcluidoEm(agora);
 
         if (p.getValor() != null) {
-            com.inventystamp.dao.EstatisticaDAO estatisticaDAO = new com.inventystamp.dao.EstatisticaDAO();
             EstatisticasMes est = new EstatisticasMes();
-            est.setAno(java.time.LocalDate.now().getYear());
-            est.setMes(java.time.LocalDate.now().getMonthValue());
+            est.setAno(agora.getYear());
+            est.setMes(agora.getMonthValue());
             est.setLucroBruto(p.getValor());
             est.setLucroBordado(BigDecimal.ZERO);
             est.setLucroDtf(BigDecimal.ZERO);
@@ -120,15 +117,115 @@ public class PedidoController {
         }
     }
 
-    public void editarPedido(Pedido p) {
-        pedidoDAO.atualizar(p);
+    // ------------------------------------------------------------
+    // Edição campo a campo (clicando nas informações do card)
+    // ------------------------------------------------------------
+
+    public String alterarCliente(Pedido p, String nome) {
+        if (nome == null || nome.isBlank()) return "⚠ O nome do cliente não pode ficar vazio.";
+        if (gravar(p, "cliente_nome", nome.trim())) p.setClienteNome(nome.trim());
+        return null;
+    }
+
+    public void alterarTelefone(Pedido p, String telefone) {
+        String t = telefone == null ? "" : telefone.trim();
+        if (gravar(p, "cliente_telefone", t)) p.setClienteTelefone(t);
+    }
+
+    public void alterarAnotacao(Pedido p, String anotacao) {
+        String a = anotacao == null ? "" : anotacao.trim();
+        if (gravar(p, "anotacao", a)) p.setAnotacao(a);
+    }
+
+    public void alterarOQueFalta(Pedido p, String texto) {
+        String t = texto == null || texto.isBlank() ? null : texto.trim();
+        if (gravar(p, "o_que_falta", t)) p.setOQueFalta(t);
+    }
+
+    public void alterarTipo(Pedido p, TipoPersonalizacao tipo) {
+        if (gravar(p, "tipo_personalizacao", tipo)) p.setTipoPersonalizacao(tipo);
+    }
+
+    public String alterarEntrega(Pedido p, LocalDate data) {
+        if (data == null) return "⚠ Escolha uma data de entrega.";
+        if (gravar(p, "data_entrega", data)) p.setDataEntrega(data);
+        return null;
+    }
+
+    public void alterarAtendente(Pedido p, String atendente) {
+        if (gravar(p, "atendente", atendente)) p.setAtendente(atendente);
+    }
+
+    /** Valor "a combinar" força o pagamento na retirada, como no formulário de atendimento. */
+    public String alterarValor(Pedido p, String textoValor, boolean aCombinar) {
+        Map<String, Object> campos = new LinkedHashMap<>();
+        BigDecimal valor = null;
+        if (!aCombinar) {
+            try {
+                valor = Texto.paraValor(textoValor);
+            } catch (NumberFormatException ex) {
+                return "⚠ Valor inválido. Use o formato: 65.00";
+            }
+            if (valor == null) return "⚠ Informe o valor ou marque \"A combinar\".";
+        }
+        campos.put("valor", valor);
+        campos.put("valor_a_combinar", aCombinar);
+        if (aCombinar) {
+            campos.put("status_pagamento", StatusPagamento.PAGAR_NA_RETIRADA);
+            campos.put("resta", null);
+        }
+        if (pedidoDAO.atualizarCampos(p.getId(), campos)) {
+            p.setValor(valor);
+            p.setValorACombinar(aCombinar);
+            if (aCombinar) {
+                p.setStatusPagamento(StatusPagamento.PAGAR_NA_RETIRADA);
+                p.setResta(null);
+            }
+        }
+        return null;
+    }
+
+    /** Resta só existe no pagamento PARCIAL; nos outros é apagado. */
+    public String alterarPagamento(Pedido p, StatusPagamento status, String textoResta) {
+        BigDecimal resta = null;
+        if (status == StatusPagamento.PARCIAL) {
+            try {
+                resta = Texto.paraValor(textoResta);
+            } catch (NumberFormatException ex) {
+                return "⚠ Valor de 'Resta' inválido. Use o formato: 32.50";
+            }
+        }
+        Map<String, Object> campos = new LinkedHashMap<>();
+        campos.put("status_pagamento", status);
+        campos.put("resta", resta);
+        if (pedidoDAO.atualizarCampos(p.getId(), campos)) {
+            p.setStatusPagamento(status);
+            p.setResta(resta);
+        }
+        return null;
+    }
+
+    public void alternarNotinha(Pedido p) {
+        boolean novo = !p.isPrecisaNotinha();
+        if (gravar(p, "precisa_cupomfiscal", novo)) p.setPrecisaNotinha(novo);
+    }
+
+    public void alternarNotaFiscal(Pedido p) {
+        boolean novo = !p.isPrecisaNf();
+        if (gravar(p, "precisa_nf", novo)) p.setPrecisaNf(novo);
     }
 
     public void removerPedido(int id) {
         pedidoDAO.deletar(id);
     }
 
-    public java.util.List<Pedido> listarPedidos() {
+    public List<Pedido> listarPedidos() {
         return pedidoDAO.listarTodos();
+    }
+
+    private boolean gravar(Pedido p, String coluna, Object valor) {
+        Map<String, Object> campos = new LinkedHashMap<>();
+        campos.put(coluna, valor);
+        return pedidoDAO.atualizarCampos(p.getId(), campos);
     }
 }

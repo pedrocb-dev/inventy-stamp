@@ -23,9 +23,13 @@ Permite comunicação entre os diferentes responsáveis da empresa, gerenciament
 - Resumo dos pedidos em cards organizados por prazo de entrega
 - Cores de sinalização: 🔴 vermelho (entrega hoje), 🟡 amarelo (entrega amanhã), 🟢 verde (entrega futura)
 - Filtro por tipo: bordado ou demais
-- Exibe valor, valor restante (pagamento parcial) e prazo em dias
-- Tarefas vinculadas ao pedido dentro do card
-- Edição e remoção de pedidos
+- Legenda no topo com quantos pedidos estão fora do prazo (preto), para hoje (vermelho), em 1 a 2 dias (amarelo) e com folga (verde)
+- Filtros por personalização, por **Notinha** e por **Nota Fiscal**; busca que ignora acentos
+- Exibe valor, valor restante (pagamento parcial) e prazo
+- Edição clicando direto na informação do card (nome, telefone, tipo, entrega, valor, resta, pagamento, atendente, anotações)
+- Botões **Notinha** e **NF** ao lado do WhatsApp: marcam/desmarcam se o pedido precisa de notinha ou nota fiscal
+- Pedidos fora do prazo ganham o campo **"O que falta?"**, editável no próprio card
+- Geração da notinha (imagem copiada para colar no WhatsApp) e impressão de etiqueta
 
 ### Atendimento
 - Formulário completo de cadastro de pedidos
@@ -48,7 +52,7 @@ Permite comunicação entre os diferentes responsáveis da empresa, gerenciament
 ## Tecnologias
 
 - **Java 21**
-- **JavaFX 21.0.11** — interface gráfica
+- **JavaFX 21.0.11** — interface gráfica (vai dentro do jar; não precisa instalar o SDK)
 - **MySQL** — banco de dados compartilhado
 - **Maven** — gerenciamento de dependências
 
@@ -56,51 +60,68 @@ Permite comunicação entre os diferentes responsáveis da empresa, gerenciament
 
 ## Estrutura do Projeto
 
+```
 src/main/java/com/inventystamp/
-├── model/ → Classes de dados (Pedido, Tarefa, Demanda, Usuario...)
-├── dao/ → Acesso ao banco de dados
-├── view/ → Telas da aplicação (JavaFX)
-├── util/ → Utilitários (conexão com banco)
-└── MainApp.java → Ponto de entrada
+├── model/       → Classes de dados (Pedido, DemandaPedido, EstatisticasMes...)
+├── dao/         → Acesso ao banco de dados
+├── controller/  → Regras de negócio entre telas e banco
+├── view/        → Telas da aplicação (JavaFX, montadas em código)
+├── util/        → Configuração, conexão, migração do banco, utilitários
+├── Launcher.java → Ponto de entrada do jar
+└── MainApp.java  → Tela inicial e menu
+distribuicao/    → Arquivos que acompanham cada versão (config, scripts Windows e Linux)
+database/        → Scripts SQL (migração e criação do banco de teste)
+empacotar.sh     → Gera as versões Windows e Linux em dist/
+```
 
 ---
 
-## Configuração do Banco de Dados
+## Configuração (config.properties)
 
-1. Instale o MySQL e crie o banco:
-```sql
-CREATE DATABASE inventy_stamp CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-```
+O banco de dados e a senha das Estatísticas ficam no arquivo `config.properties`, na mesma pasta do
+`inventy-stamp.jar`. O modelo é `distribuicao/config.properties.modelo` e já vem com:
 
-2. Execute o script de criação das tabelas (arquivo `banco.sql` na raiz do projeto)
+- o **banco de teste** (`inventy_stamp_teste` em localhost) **ativo**;
+- o **banco da loja** (`inventy_stamp` no servidor da loja) **comentado** com `#`.
 
-3. Configure a conexão em `src/main/java/com/inventystamp/util/ConexaoDB.java`:
-```java
-private static final String URL = "jdbc:mysql://IP_DO_SERVIDOR:3306/inventy_stamp...";
-private static final String USUARIO = "seu_usuario";
-private static final String SENHA = "sua_senha";
-```
+Para trocar de banco, comente as 3 linhas `db.*` de um e descomente as do outro.
+
+O aplicativo procura o arquivo, nesta ordem: `-Dinventy.config=/caminho/config.properties`, a pasta em que
+foi iniciado e a pasta do jar. Na raiz do projeto, `config.properties` (ignorado pelo Git) serve para o
+desenvolvimento.
+
+### Banco de dados
+
+Ao abrir, o aplicativo cria sozinho as colunas que a versão precisa (`pedidos.o_que_falta` e
+`pedidos.concluido_em` na 1.1.0). Se o usuário do banco não tiver permissão de `ALTER`, aparece um aviso:
+rode `database/migracao-1.1.0.sql` com um usuário administrador.
+
+Para montar um banco de teste do zero: `database/criar-banco-teste.sql`.
 
 ---
 
 ## Como Rodar
 
-### Desenvolvimento (IntelliJ)
-1. Abra o projeto no IntelliJ IDEA
-2. Configure o JDK 21
-3. Adicione o JavaFX SDK em `C:\javafx-sdk\javafx-sdk-21.0.11\lib`
-4. Configure as VM options: --module-path "C:\javafx-sdk\javafx-sdk-21.0.11\lib" --add-modules javafx.controls,javafx.fxml
-5. Rode a classe `MainApp`
-
-### Produção (outros computadores)
-1. Instale o JDK 21 e o JavaFX SDK 21.0.11
-2. Copie o arquivo `inventy-stamp-1.0-SNAPSHOT.jar`
-3. Execute com o arquivo `iniciar.bat`:
-```bat
-@echo off
-java --module-path "C:\javafx-sdk\javafx-sdk-21.0.11\lib" --add-modules javafx.controls,javafx.fxml -jar inventy-stamp-1.0-SNAPSHOT.jar
-pause
+### Desenvolvimento
+```bash
+mvn javafx:run        # usa o config.properties da raiz do projeto
 ```
+
+### Gerar as versões (Windows e Linux)
+```bash
+./empacotar.sh
+```
+Gera `dist/inventy-stamp-<versão>-windows.zip` e `dist/inventy-stamp-<versão>-linux.zip`. A versão vem do
+`<version>` do `pom.xml`. Cada zip tem a pasta `inventy-stamp/` com o jar (com o JavaFX do sistema certo
+dentro), o `config.properties` e os scripts.
+
+### Instalar nas máquinas
+É preciso ter o **Java 21** instalado.
+
+- **Windows:** extraia a pasta, ajuste o `config.properties`, rode `criar-atalho.vbs` uma vez e abra pelo
+  atalho (ou `iniciar.vbs`). Se o JavaFX SDK antigo estiver em `C:\javafx-sdk`, ele continua sendo usado.
+- **Linux:** extraia a pasta, ajuste o `config.properties`, rode `./criar-atalho.sh` uma vez e abra pelo
+  menu/atalho (ou `./iniciar.sh`). Mensagens de erro ficam em `inventy-stamp.log`.
 
 ---
 

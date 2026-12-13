@@ -13,12 +13,10 @@ public class RascunhoPedido {
     private String valor;
     private String statusPagamento;
     private String resta;
-    private boolean precisaNf;
     private String atendente;
     private String tamanhoPedido;
     private String demandaTexto;
     private String demandaDestinatario;
-    private boolean precisaCupomFiscal;
     private LocalDateTime criadoEm;
 
     public RascunhoPedido() {}
@@ -53,9 +51,6 @@ public class RascunhoPedido {
     public String getResta() { return resta; }
     public void setResta(String resta) { this.resta = resta; }
 
-    public boolean isPrecisaNf() { return precisaNf; }
-    public void setPrecisaNf(boolean precisaNf) { this.precisaNf = precisaNf; }
-
     public String getAtendente() { return atendente; }
     public void setAtendente(String atendente) { this.atendente = atendente; }
 
@@ -64,9 +59,6 @@ public class RascunhoPedido {
 
     public String getDemandaTexto() { return demandaTexto; }
     public void setDemandaTexto(String demandaTexto) { this.demandaTexto = demandaTexto; }
-
-    public boolean isPrecisaCupomFiscal() { return precisaCupomFiscal; }
-    public void setPrecisaCupomFiscal(boolean precisaCupomFiscal) { this.precisaCupomFiscal = precisaCupomFiscal; }
 
     public String getDemandaDestinatario() { return demandaDestinatario; }
     public void setDemandaDestinatario(String demandaDestinatario) { this.demandaDestinatario = demandaDestinatario; }

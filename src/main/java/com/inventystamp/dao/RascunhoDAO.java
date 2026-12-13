@@ -29,7 +29,7 @@ public class RascunhoDAO {
     public void salvar(RascunhoPedido r) {
         String sql = "INSERT INTO rascunhos_pedido (cliente_nome, cliente_telefone, anotacao, " +
                 "tipo_personalizacao, data_confirmacao, data_entrega, valor, status_pagamento, resta, precisa_nf, atendente, tamanho_pedido, demanda_texto, demanda_destinatario, precisa_cupomfiscal) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?, ?, ?, ?, FALSE)";
 
         try (Connection conn = ConexaoDB.getConexao();
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -43,12 +43,11 @@ public class RascunhoDAO {
             ps.setString(7, r.getValor());
             ps.setString(8, r.getStatusPagamento());
             ps.setString(9, r.getResta());
-            ps.setBoolean(10, r.isPrecisaNf());
-            ps.setString(11, r.getAtendente());
-            ps.setString(12, r.getTamanhoPedido());
-            ps.setString(13, r.getDemandaTexto());
-            ps.setString(14, r.getDemandaDestinatario());
-            ps.setBoolean(15, r.isPrecisaCupomFiscal());
+            // precisa_nf e precisa_cupomfiscal agora são marcados no card do pedido (gravados como FALSE).
+            ps.setString(10, r.getAtendente());
+            ps.setString(11, r.getTamanhoPedido());
+            ps.setString(12, r.getDemandaTexto());
+            ps.setString(13, r.getDemandaDestinatario());
             ps.executeUpdate();
             ResultSet rs = ps.getGeneratedKeys();
             if (rs.next()) r.setId(rs.getInt(1));
@@ -84,11 +83,9 @@ public class RascunhoDAO {
         r.setValor(rs.getString("valor"));
         r.setStatusPagamento(rs.getString("status_pagamento"));
         r.setResta(rs.getString("resta"));
-        r.setPrecisaNf(rs.getBoolean("precisa_nf"));
         r.setAtendente(rs.getString("atendente"));
         r.setDemandaTexto(rs.getString("demanda_texto"));
         r.setDemandaDestinatario(rs.getString("demanda_destinatario"));
-        r.setPrecisaCupomFiscal(rs.getBoolean("precisa_cupomfiscal"));
         r.setCriadoEm(rs.getTimestamp("criado_em").toLocalDateTime());
         return r;
     }

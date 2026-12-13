@@ -1,0 +1,33 @@
+# =====================================================================
+#  Inventy Stamp - configuração
+#
+#  Este arquivo fica na mesma pasta do inventy-stamp.jar.
+#  ANTES DE USAR: troque SEU_USUARIO, SUA_SENHA e TROQUE_ESTA_SENHA pelos valores reais.
+#  Linhas que começam com # são ignoradas (estão "comentadas").
+#
+#  Para trocar de banco: coloque # na frente das 3 linhas do banco que
+#  está ativo e tire o # das 3 linhas do outro banco. Depois feche e
+#  abra o aplicativo de novo.
+# =====================================================================
+
+# --- Banco de TESTE (ativo) -----------------------------------------
+db.url=jdbc:mysql://localhost:3306/inventy_stamp_teste?useSSL=false&serverTimezone=America/Sao_Paulo&allowPublicKeyRetrieval=true
+db.usuario=SEU_USUARIO
+db.senha=SUA_SENHA
+
+# --- Banco da LOJA ---------------------------------------------------
+#db.url=jdbc:mysql://192.168.15.13:3306/inventy_stamp?useSSL=false&serverTimezone=America/Sao_Paulo&allowPublicKeyRetrieval=true
+#db.usuario=SEU_USUARIO
+#db.senha=SUA_SENHA
+
+# --- Senha da área de Estatísticas -------------------------------------
+estatisticas.senha=TROQUE_ESTA_SENHA
+
+# --- Opcional ----------------------------------------------------------
+# Quantos segundos esperar o banco responder antes de desistir.
+#db.timeout.segundos=5
+#
+# Banco reserva: usado automaticamente se o banco acima não responder.
+#db.alternativo.url=
+#db.alternativo.usuario=
+#db.alternativo.senha=

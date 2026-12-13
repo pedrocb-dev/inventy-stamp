@@ -12,12 +12,57 @@ import com.inventystamp.view.PedidosView;
 import com.inventystamp.view.AtendimentoView;
 import com.inventystamp.view.EstatisticasView;
 import javafx.scene.control.*;
+import com.inventystamp.util.Config;
+import com.inventystamp.util.MigracaoDB;
+
+import java.io.InputStream;
+import java.util.List;
+import java.util.Properties;
 
 public class MainApp extends Application {
 
     @Override
     public void start(Stage stage) {
         mostrarTelaInicial(stage);
+        javafx.application.Platform.runLater(() -> verificarConfiguracaoEBanco(stage));
+    }
+
+    /** Avisa se o config.properties não foi encontrado e cria no banco as colunas novas, se faltarem. */
+    private static void verificarConfiguracaoEBanco(Stage stage) {
+        if (Config.arquivoCarregado() == null) {
+            Alert alerta = new Alert(Alert.AlertType.ERROR,
+                    "O arquivo config.properties não foi encontrado.\n\n" +
+                            "Coloque o config.properties na mesma pasta do inventy-stamp.jar " +
+                            "e abra o aplicativo de novo.");
+            alerta.initOwner(stage);
+            alerta.setHeaderText("Configuração não encontrada");
+            alerta.showAndWait();
+            return;
+        }
+        List<String> problemas = MigracaoDB.executar();
+        if (!problemas.isEmpty()) {
+            Alert alerta = new Alert(Alert.AlertType.WARNING, String.join("\n\n", problemas) +
+                    "\n\nBanco configurado: " + Config.valor("db.url") +
+                    "\nConfiguração lida de: " + Config.arquivoCarregado());
+            alerta.initOwner(stage);
+            alerta.setHeaderText("Problema com o banco de dados");
+            alerta.showAndWait();
+        }
+    }
+
+    public static String versao() {
+        try (InputStream in = MainApp.class.getResourceAsStream("/versao.properties")) {
+            Properties p = new Properties();
+            if (in != null) p.load(in);
+            return p.getProperty("versao", "dev");
+        } catch (Exception e) {
+            return "dev";
+        }
+    }
+
+    private static String senhaEstatisticas() {
+        // Sem senha no config.properties, ninguém entra: o padrão é um valor aleatório impossível de digitar.
+        return Config.valor("estatisticas.senha", java.util.UUID.randomUUID().toString());
     }
 
     public static void mostrarTelaInicial(Stage stage) {
@@ -26,6 +71,9 @@ public class MainApp extends Application {
 
         Label subtitulo = new Label("O que deseja fazer?");
         subtitulo.setStyle("-fx-font-size: 14px; -fx-text-fill: #7f8c8d;");
+
+        Label lblVersao = new Label("versão " + versao());
+        lblVersao.setStyle("-fx-font-size: 11px; -fx-text-fill: #95a5a6;");
 
         Button btnAtender = criarBotao("🎧 Atender");
         Button btnPedidos = criarBotao("📋 Ver Pedidos");
@@ -48,7 +96,7 @@ public class MainApp extends Application {
 
             dialog.getDialogPane().lookupButton(ButtonType.OK).addEventFilter(
                     javafx.event.ActionEvent.ACTION, ev -> {
-                        if (!pf.getText().equals("senhasecreta")) {
+                        if (!pf.getText().equals(senhaEstatisticas())) {
                             ev.consume();
                             pf.clear();
                             pf.setPromptText("Senha incorreta!");
@@ -63,13 +111,13 @@ public class MainApp extends Application {
         VBox botoes = new VBox(12, btnAtender, btnPedidos, btnEstatisticas);
         botoes.setAlignment(Pos.CENTER);
 
-        VBox root = new VBox(20, titulo, subtitulo, botoes);
+        VBox root = new VBox(20, titulo, subtitulo, botoes, lblVersao);
         root.setAlignment(Pos.CENTER);
         root.setPadding(new Insets(40));
         root.setStyle("-fx-background-color: #f4f6f7;");
 
         Scene scene = new Scene(root, 420, 460);
-        stage.setTitle("Inventy Stamp");
+        stage.setTitle("Inventy Stamp " + versao());
         stage.setScene(scene);
         stage.show();
     }
@@ -120,7 +168,7 @@ public class MainApp extends Application {
 
                     dialog.getDialogPane().lookupButton(ButtonType.OK).addEventFilter(
                             javafx.event.ActionEvent.ACTION, ev -> {
-                                if (!pf.getText().equals("senhasecreta")) {
+                                if (!pf.getText().equals(senhaEstatisticas())) {
                                     ev.consume();
                                     pf.clear();
                                     pf.setPromptText("Senha incorreta!");
