@@ -1,0 +1,183 @@
+/* Página de demandas: pensada primeiro para tela de celular. Cores do app desktop. */
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  font-size: 17px;
+  line-height: 1.4;
+  color: #2c3e50;
+  background: #ecf0f1;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* ---------- Página de demandas ---------- */
+
+.topo {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+  background: #2c3e50;
+  color: #fff;
+}
+
+.topo h1 { margin: 0; font-size: 20px; }
+
+.sair {
+  color: #fff;
+  text-decoration: none;
+  font-size: 15px;
+  padding: 8px 12px;
+  border: 1px solid rgba(255, 255, 255, .5);
+  border-radius: 8px;
+}
+
+.filtros {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 12px 16px 4px;
+}
+
+.chip {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 18px;
+  font: inherit;
+  font-weight: 600;
+  color: #2c3e50;
+  background: #fff;
+  border: 2px solid #3498db;
+  border-radius: 22px;
+  cursor: pointer;
+}
+
+.chip.ativo { background: #3498db; color: #fff; }
+
+.status {
+  margin: 4px 16px 8px;
+  font-size: 14px;
+  color: #7f8c8d;
+}
+
+.status.erro {
+  color: #fff;
+  background: #e74c3c;
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+
+.lista {
+  display: grid;
+  gap: 12px;
+  padding: 0 12px 24px;
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+@media (min-width: 700px) {
+  .lista { grid-template-columns: 1fr 1fr; }
+}
+
+.card {
+  background: #fff;
+  border-radius: 12px;
+  padding: 14px 16px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .12);
+  overflow-wrap: anywhere;
+}
+
+.card-topo {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 14px;
+}
+
+.destinatario {
+  font-weight: 700;
+  color: #fff;
+  background: #3498db;
+  padding: 2px 10px;
+  border-radius: 10px;
+}
+
+.entrega { font-weight: 600; }
+
+.cliente { margin: 10px 0 4px; font-size: 18px; }
+
+.texto { margin: 0; white-space: pre-wrap; }
+
+.criada { margin: 8px 0 0; font-size: 13px; color: #7f8c8d; }
+
+.vazio { text-align: center; color: #7f8c8d; padding: 32px 0; }
+
+/* ---------- Login ---------- */
+
+.pagina-login {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.caixa-login {
+  width: 100%;
+  max-width: 360px;
+  background: #fff;
+  border-radius: 14px;
+  padding: 24px 20px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .15);
+  text-align: center;
+}
+
+.caixa-login h1 { margin: 8px 0 4px; }
+
+.logo { border-radius: 50%; }
+
+.dica { margin: 0 0 16px; color: #7f8c8d; }
+
+.caixa-login form { display: grid; gap: 10px; text-align: left; }
+
+.caixa-login label { font-weight: 600; }
+
+.caixa-login input {
+  font: inherit;
+  font-size: 18px; /* 16px ou mais evita o zoom automático no iPhone */
+  padding: 12px;
+  border: 2px solid #bdc3c7;
+  border-radius: 10px;
+  width: 100%;
+}
+
+.caixa-login input:focus { outline: none; border-color: #3498db; }
+
+.caixa-login button {
+  min-height: 48px;
+  font: inherit;
+  font-weight: 700;
+  color: #fff;
+  background: #3498db;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.aviso {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fdecea;
+  color: #c0392b;
+  font-weight: 600;
+}

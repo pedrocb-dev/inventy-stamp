@@ -23,6 +23,7 @@ Este repositório contém todo o código-fonte do protótipo funcional, incluind
 8. [Gerar o executável (.jar)](#gerar-o-executável-jar)
 9. [Implantação nas estações da empresa](#implantação-nas-estações-da-empresa)
 10. [Limitações fora da empresa](#limitações-fora-da-empresa)
+11. [Página web de demandas (celular)](#página-web-de-demandas-celular)
 
 ---
 
@@ -222,6 +223,10 @@ Ao executar o protótipo em outro computador:
 - **Cupom fiscal:** é gerado como imagem e copiado para a área de transferência. Pode ser colado em qualquer programa (Paint, Word, WhatsApp etc.).
 
 Todas as demais funcionalidades funcionam integralmente com o banco de demonstração.
+
+## Página web de demandas (celular)
+
+Programa separado do app desktop (`com.inventystamp.web.ServidorWeb`, no mesmo `.jar`) que mostra as demandas, somente leitura, no navegador do celular dentro da rede local da loja. Instalação, segurança e riscos: [WEB-DEMANDAS.md](WEB-DEMANDAS.md).
 
 ---
 

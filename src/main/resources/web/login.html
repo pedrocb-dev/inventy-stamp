@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#2c3e50">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Demandas">
+<title>Demandas - entrar</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/icone-192.png">
+<link rel="apple-touch-icon" href="/icone-180.png">
+<link rel="stylesheet" href="/estilo.css">
+</head>
+<body class="pagina-login">
+<main class="caixa-login">
+  <img class="logo" src="/icone-192.png" alt="" width="96" height="96">
+  <h1>Demandas</h1>
+  <p class="dica">Digite o código de acesso da loja.</p>
+  <!--MENSAGEM-->
+  <form method="post" action="/login">
+    <label for="codigo">Código de acesso</label>
+    <input id="codigo" name="codigo" type="password" autocomplete="current-password"
+           autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="200" required autofocus>
+    <button type="submit">Entrar</button>
+  </form>
+</main>
+</body>
+</html>
